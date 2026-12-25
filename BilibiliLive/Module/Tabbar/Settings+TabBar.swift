@@ -37,7 +37,13 @@ extension Settings {
 
     // 个人中心
     static var personalPages: [TabBarPage] {
-        normalizedPlacements.filter { $0.section == .personal }.map(\.page)
+        var pages = normalizedPlacements.filter { $0.section == .personal }.map(\.page)
+        // 音乐入口默认放在个人页最上方，同时保留用户自定义把音乐移到导航栏的能力
+        if let index = pages.firstIndex(of: .music) {
+            let music = pages.remove(at: index)
+            pages.insert(music, at: 0)
+        }
+        return pages
     }
 
     // 初始化

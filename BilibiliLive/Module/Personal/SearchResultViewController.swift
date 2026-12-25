@@ -23,6 +23,8 @@ class SearchResultViewController: UIViewController {
     }
 
     @Published var searchText: String = ""
+    var videoOnlySearch = false
+    var onSelectVideo: ((SearchResult.Video) -> Void)?
     var cancellable: Cancellable?
     private let suggestDelayWork = DelayWork(delay: 1.0, noDelayForFirstTask: true)
     private var showHistorySuggest = false
@@ -55,6 +57,12 @@ class SearchResultViewController: UIViewController {
 
     @MainActor
     private func performSearch(key: String) async {
+        if videoOnlySearch {
+            let searchResult = try? await WebRequest.requestSearchResult(key: key)
+            updateSnapshot(searchResult: searchResult, liveResult: nil)
+            return
+        }
+
         // 使用 async let 并行请求
         async let searchResultTask = WebRequest.requestSearchResult(key: key)
         async let liveResultTask = WebRequest.requestSearchLiveResult(key: key)
@@ -81,14 +89,17 @@ class SearchResultViewController: UIViewController {
                     currentSnapshot.appendSections([list])
                     currentSnapshot.appendItems(data.map { .video($0) }, toSection: list)
                 case let .bangumi(data):
+                    guard !videoOnlySearch else { continue }
                     let list = SearchList(title: "番剧", height: defaultHeight, scrollingBehavior: .continuous)
                     currentSnapshot.appendSections([list])
                     currentSnapshot.appendItems(data.map { .bangumi($0) }, toSection: list)
                 case let .movie(data):
+                    guard !videoOnlySearch else { continue }
                     let list = SearchList(title: "影视", height: defaultHeight, scrollingBehavior: .none)
                     currentSnapshot.appendSections([list])
                     currentSnapshot.appendItems(data.map { .bangumi($0) }, toSection: list)
                 case let .user(data):
+                    guard !videoOnlySearch else { continue }
                     let list = SearchList(title: "用户", height: .estimated(140), scrollingBehavior: .continuous)
                     currentSnapshot.appendSections([list])
                     currentSnapshot.appendItems(data.map { .user($0) }, toSection: list)
@@ -99,7 +110,7 @@ class SearchResultViewController: UIViewController {
         }
 
         // 添加直播搜索结果
-        if let liveResult, let liveRooms = liveResult.result.live_room, !liveRooms.isEmpty {
+        if !videoOnlySearch, let liveResult, let liveRooms = liveResult.result.live_room, !liveRooms.isEmpty {
             let list = SearchList(title: "直播", height: defaultHeight, scrollingBehavior: .continuous)
             currentSnapshot.appendSections([list])
             currentSnapshot.appendItems(liveRooms.map { .liveRoom($0) }, toSection: list)
@@ -207,6 +218,10 @@ extension SearchResultViewController: UICollectionViewDelegate {
         guard let data = dataSource.itemIdentifier(for: indexPath) else { return }
         switch data {
         case let .video(data):
+            if let onSelectVideo {
+                onSelectVideo(data)
+                return
+            }
             let detailVC = VideoDetailViewController.create(aid: data.aid, cid: 0)
             detailVC.present(from: self)
         case let .bangumi(data):

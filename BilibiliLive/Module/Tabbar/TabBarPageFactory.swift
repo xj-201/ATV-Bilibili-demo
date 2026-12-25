@@ -15,6 +15,22 @@ class TabBarPageVCFactory {
             vc = LiveViewController()
         case .feed:
             vc = RecommendViewController()
+        case .music:
+            let resultVC = SearchResultViewController()
+            resultVC.videoOnlySearch = true
+            resultVC.onSelectVideo = { [weak resultVC] video in
+                guard let resultVC else { return }
+                let playerVC = MusicPlayerViewController(aid: video.aid,
+                                                         title: video.title,
+                                                         ownerName: video.author,
+                                                         coverURL: video.pic)
+                playerVC.modalPresentationStyle = .fullScreen
+                resultVC.present(playerVC, animated: true)
+            }
+            let searchVC = UISearchController(searchResultsController: resultVC)
+            searchVC.searchResultsUpdater = resultVC
+            searchVC.searchBar.placeholder = "搜索 B 站音乐"
+            vc = UISearchContainerViewController(searchController: searchVC)
         case .tvRecommend:
             let tvRecommendVC = TVRecommendBrowserViewController()
             tvRecommendVC.modalPresentationStyle = .fullScreen
