@@ -28,9 +28,11 @@ class TabBarPageVCFactory {
                                    duration: Self.parseDuration($0.duration),
                                    coverURL: $0.pic)
                 }
-                let playerVC = MusicPlayerViewController(queue: items, startIndex: index)
-                playerVC.modalPresentationStyle = .fullScreen
-                resultVC.present(playerVC, animated: true)
+                Self.presentMusicPlayer(queue: items, startIndex: index, from: resultVC)
+            }
+            resultVC.onResumeMusicQueue = { [weak resultVC] state in
+                guard let resultVC else { return }
+                Self.presentMusicPlayer(queue: state.items, startIndex: state.currentIndex, from: resultVC)
             }
             let searchVC = UISearchController(searchResultsController: resultVC)
             searchVC.searchResultsUpdater = resultVC
@@ -78,6 +80,12 @@ class TabBarPageVCFactory {
         }
         vc.tabBarItem.accessibilityIdentifier = page.rawValue
         return vc
+    }
+
+    private static func presentMusicPlayer(queue: [MusicQueueItem], startIndex: Int, from presenter: UIViewController) {
+        let playerVC = MusicPlayerViewController(queue: queue, startIndex: startIndex)
+        playerVC.modalPresentationStyle = .fullScreen
+        presenter.present(playerVC, animated: true)
     }
 
     private static func parseDuration(_ text: String?) -> TimeInterval? {

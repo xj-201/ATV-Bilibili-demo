@@ -30,6 +30,9 @@ extension Settings {
     @UserDefaultCodable("Settings.tabBarPagePlacements", defaultValue: [])
     static var tabBarPagePlacements: [TabBarPagePlacement]
 
+    @UserDefault("Settings.musicTabBarPlacementMigrated", defaultValue: false)
+    static var musicTabBarPlacementMigrated: Bool
+
     // 导航栏
     static var tabBarPages: [TabBarPage] {
         normalizedPlacements.filter { $0.section == .tabBar }.map(\.page)
@@ -37,21 +40,18 @@ extension Settings {
 
     // 个人中心
     static var personalPages: [TabBarPage] {
-        var pages = normalizedPlacements.filter { $0.section == .personal }.map(\.page)
-        // 音乐入口默认放在个人页最上方，同时保留用户自定义把音乐移到导航栏的能力
-        if let index = pages.firstIndex(of: .music) {
-            let music = pages.remove(at: index)
-            pages.insert(music, at: 0)
-        }
-        return pages
+        normalizedPlacements.filter { $0.section == .personal }.map(\.page)
     }
 
     // 初始化
     static func bootstrapTabBarPlacementModelIfNeeded() {
         if tabBarPagePlacements.isEmpty {
             tabBarPagePlacements = defaultPlacements
+            musicTabBarPlacementMigrated = true
         } else {
-            tabBarPagePlacements = normalize(tabBarPagePlacements)
+            tabBarPagePlacements = normalize(tabBarPagePlacements,
+                                             migrateMusicToTabBar: !musicTabBarPlacementMigrated)
+            musicTabBarPlacementMigrated = true
         }
     }
 
@@ -75,7 +75,11 @@ extension Settings {
 
     private static var normalizedPlacements: [TabBarPagePlacement] {
         let source = tabBarPagePlacements.isEmpty ? defaultPlacements : tabBarPagePlacements
-        let normalized = normalize(source)
+        let needsMigration = !musicTabBarPlacementMigrated
+        let normalized = normalize(source, migrateMusicToTabBar: needsMigration)
+        if needsMigration {
+            musicTabBarPlacementMigrated = true
+        }
         if normalized != source {
             tabBarPagePlacements = normalized
         }
@@ -83,7 +87,9 @@ extension Settings {
     }
 
     // 标准化
-    private static func normalize(_ placements: [TabBarPagePlacement]) -> [TabBarPagePlacement] {
+    private static func normalize(_ placements: [TabBarPagePlacement],
+                                  migrateMusicToTabBar: Bool = false) -> [TabBarPagePlacement]
+    {
         var result = [TabBarPagePlacement]()
         var used = Set<TabBarPage>()
 
@@ -94,21 +100,7 @@ extension Settings {
             used.insert(placement.page)
         }
 
-        // 从上一版升级：音乐曾被放在个人页时，与仍占用导航栏的“排行榜”互换，保证音乐入口在导航栏
-        if let musicIndex = result.firstIndex(where: { $0.page == .music && $0.section == .personal }),
-           let rankingIndex = result.firstIndex(where: { $0.page == .ranking && $0.section == .tabBar })
-        {
-            result[musicIndex].section = .tabBar
-            result[rankingIndex].section = .personal
-        }
-
         for page in TabBarPage.allConfigurablePages where !used.contains(page) {
-            // 旧版本默认导航栏含“排行榜”；新增“音乐”后把排行榜让位到个人页，保证音乐入口默认在导航栏且总数不超过 8 个
-            if page == .music,
-               let rankingIndex = result.firstIndex(where: { $0.page == .ranking && $0.section == .tabBar })
-            {
-                result[rankingIndex].section = .personal
-            }
             let preferredSection: TabBarPageSection = TabBarPage.defaultTabBarPages.contains(page) ? .tabBar : .personal
             let tabBarCount = result.filter { $0.section == .tabBar }.count
             let section: TabBarPageSection
@@ -120,11 +112,31 @@ extension Settings {
             result.append(.init(page: page, section: page.isFixedInTabBar ? .tabBar : section))
         }
 
+        if migrateMusicToTabBar {
+            ensureMusicInTabBar(&result)
+        }
+
         if !result.contains(where: { $0.page == .personal && $0.section == .tabBar }) {
             result.removeAll { $0.page == .personal }
             result.append(.init(page: .personal, section: .tabBar))
         }
 
         return result
+    }
+
+    // 一次性升级：把老用户布局中的音乐入口移到导航栏；之后用户可自由移回个人页
+    private static func ensureMusicInTabBar(_ result: inout [TabBarPagePlacement]) {
+        guard let musicIndex = result.firstIndex(where: { $0.page == .music }),
+              result[musicIndex].section != .tabBar
+        else { return }
+
+        if let rankingIndex = result.firstIndex(where: { $0.page == .ranking && $0.section == .tabBar }) {
+            result[rankingIndex].section = .personal
+        } else if result.filter({ $0.section == .tabBar }).count >= 8,
+                  let demoteIndex = result.lastIndex(where: { $0.section == .tabBar && !$0.page.isFixedInTabBar })
+        {
+            result[demoteIndex].section = .personal
+        }
+        result[musicIndex].section = .tabBar
     }
 }

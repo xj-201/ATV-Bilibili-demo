@@ -349,6 +349,7 @@ final class MusicPlayerViewController: UIViewController {
         isEnded = false
         loadFailed = false
         isLoadingTrack = true
+        currentPages = []
         let requested = quality ?? Settings.musicAudioQuality
         activeQuality = requested
         triedQualities.insert(requested)
@@ -497,48 +498,58 @@ final class MusicPlayerViewController: UIViewController {
         return pages.first
     }
 
+    private static let maxRecoveryAttempts = 3
+
     private func handleLoadFailure(_ error: Error, preservePosition: TimeInterval?) {
         guard !isStoppingForExit else { return }
         let position = preservePosition ?? currentElapsed
-        if recoveryAttempts < 2, let nextQuality = nextRetryQuality() {
-            recoveryAttempts += 1
-            isRecovering = true
-            Logger.info("[music] retry \(recoveryAttempts) with quality \(nextQuality.rawValue)")
-            startLoading(preservePosition: position, quality: nextQuality, isRecovery: true)
-            return
+        if !recoverOrFail(preservePosition: position, failureStatus: "加载失败") {
+            lyricsView.setLyrics(nil)
+            showLoadError(error)
         }
-        isRecovering = false
-        loadFailed = true
-        loadingIndicator.stopAnimating()
-        statusLabel.text = "加载失败"
-        playPauseButton.title = "重试"
-        lyricsView.setLyrics(nil)
-        updateQueueControls()
-        showLoadError(error)
-    }
-
-    private func nextRetryQuality() -> MusicAudioQuality? {
-        let candidates: [MusicAudioQuality] = [.high, .medium, .low, .auto]
-        return candidates.first { !triedQualities.contains($0) }
     }
 
     private func handlePlaybackFailure(_ error: Error?) {
         guard !isStoppingForExit, !isRecovering, !isLoadingTrack, loadFailed == false else { return }
-        let position = currentElapsed
         Logger.warn("[music] playback failed: \(error?.localizedDescription ?? "unknown")")
-        isRecovering = true
-        if recoveryAttempts < 2, let nextQuality = nextRetryQuality() {
+        _ = recoverOrFail(preservePosition: currentElapsed, failureStatus: "播放失败")
+    }
+
+    @discardableResult
+    private func recoverOrFail(preservePosition: TimeInterval, failureStatus: String) -> Bool {
+        if recoveryAttempts < Self.maxRecoveryAttempts, let nextQuality = nextRetryQuality() {
             recoveryAttempts += 1
-            Logger.info("[music] playback retry \(recoveryAttempts) with quality \(nextQuality.rawValue)")
-            startLoading(preservePosition: position, quality: nextQuality, isRecovery: true)
-        } else {
-            isRecovering = false
-            loadFailed = true
-            statusLabel.text = "播放失败"
-            playPauseButton.title = "重试"
-            player?.pause()
-            updateQueueControls()
+            isRecovering = true
+            Logger.info("[music] retry \(recoveryAttempts) with quality \(nextQuality.rawValue)")
+            startLoading(preservePosition: preservePosition, quality: nextQuality, isRecovery: true)
+            return true
         }
+        isRecovering = false
+        isLoadingTrack = false
+        loadFailed = true
+        loadingIndicator.stopAnimating()
+        statusLabel.text = failureStatus
+        playPauseButton.title = "重试"
+        player?.pause()
+        updateQueueControls()
+        return false
+    }
+
+    private func nextRetryQuality() -> MusicAudioQuality? {
+        let candidates: [MusicAudioQuality]
+        switch activeQuality {
+        case .lossless:
+            candidates = [.high, .medium, .low]
+        case .auto:
+            candidates = Settings.losslessAudio ? [.high, .medium, .low] : [.medium, .low]
+        case .high:
+            candidates = [.medium, .low]
+        case .medium:
+            candidates = [.low]
+        case .low:
+            candidates = []
+        }
+        return candidates.first { !triedQualities.contains($0) }
     }
 
     private func installTimeObserver(for player: AVPlayer) {
@@ -588,12 +599,11 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func togglePlayPause() {
-        guard let player else {
-            if loadFailed {
-                startLoading(preservePosition: currentElapsed, quality: activeQuality)
-            }
+        if loadFailed {
+            startLoading(preservePosition: currentElapsed)
             return
         }
+        guard let player else { return }
         if isEnded {
             isEnded = false
             player.seek(to: .zero)
@@ -606,6 +616,10 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func performPlay() {
+        if loadFailed {
+            startLoading(preservePosition: currentElapsed)
+            return
+        }
         guard let player else { return }
         if isEnded {
             isEnded = false
@@ -664,7 +678,7 @@ final class MusicPlayerViewController: UIViewController {
         let alert = UIAlertController(title: "音乐加载失败", message: error.localizedDescription, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in
             guard let self else { return }
-            self.startLoading(preservePosition: self.currentElapsed, quality: self.activeQuality)
+            self.startLoading(preservePosition: self.currentElapsed)
         })
         alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
         present(alert, animated: true)
@@ -711,6 +725,7 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func switchToPage(_ page: VideoPage) {
+        guard currentPages.contains(where: { $0.cid == page.cid && $0.page == page.page }) else { return }
         queue[currentIndex].cid = page.cid
         queue[currentIndex].page = page.page
         queue[currentIndex].title = page.part.isEmpty ? "P\(page.page)" : page.part

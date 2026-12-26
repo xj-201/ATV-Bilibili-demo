@@ -10,21 +10,11 @@ import Foundation
 struct LRCLIBProvider: LyricProvider {
     let name = "LRCLIB"
 
-    private struct Track: Decodable {
-        let id: Int?
-        let trackName: String?
-        let artistName: String?
-        let duration: Double?
-        let instrumental: Bool?
-        let plainLyrics: String?
-        let syncedLyrics: String?
-    }
-
     func fetchLyrics(for track: MusicTrack) async throws -> LyricDoc? {
         let titles = MusicMatcher.queryVariants(for: track)
         guard !titles.isEmpty else { return nil }
 
-        var candidates = [(Track, MusicMatchScore)]()
+        var candidates = [(LRCLIBTrackResult, MusicMatchScore)]()
         for title in titles {
             var results = try await search(trackName: title, artistName: track.artist)
             if !results.contains(where: { isAcceptable($0, for: track) }) {
@@ -89,7 +79,7 @@ struct LRCLIBProvider: LyricProvider {
         return doc
     }
 
-    private func isAcceptable(_ item: Track, for track: MusicTrack) -> Bool {
+    private func isAcceptable(_ item: LRCLIBTrackResult, for track: MusicTrack) -> Bool {
         guard let title = item.trackName, !title.isEmpty else { return false }
         return MusicMatcher.evaluate(track: track,
                                      candidateTitle: title,
@@ -97,26 +87,7 @@ struct LRCLIBProvider: LyricProvider {
                                      candidateDuration: item.duration).acceptable
     }
 
-    private func search(trackName: String, artistName: String?) async throws -> [Track] {
-        var components = URLComponents(string: "https://lrclib.net/api/search")!
-        var query = [URLQueryItem(name: "track_name", value: trackName)]
-        if let artistName, !artistName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            query.append(URLQueryItem(name: "artist_name", value: artistName))
-        }
-        components.queryItems = query
-        guard let url = components.url else { return [] }
-
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        request.setValue("BiliMusicTV/1.0 (tvOS; ATV-Bilibili-demo)", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { return [] }
-        if http.statusCode == 404 { return [] }
-        guard (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
-        return try JSONDecoder().decode([Track].self, from: data)
+    private func search(trackName: String, artistName: String?) async throws -> [LRCLIBTrackResult] {
+        try await WebRequest.requestLRCLIBTracks(trackName: trackName, artistName: artistName)
     }
 }

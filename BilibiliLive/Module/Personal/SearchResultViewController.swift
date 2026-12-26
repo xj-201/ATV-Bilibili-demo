@@ -24,8 +24,8 @@ class SearchResultViewController: UIViewController {
 
     @Published var searchText: String = ""
     var videoOnlySearch = false
-    var onSelectVideo: ((SearchResult.Video) -> Void)?
     var onSelectVideoList: (([SearchResult.Video], Int) -> Void)?
+    var onResumeMusicQueue: ((MusicQueueState) -> Void)?
     var cancellable: Cancellable?
     private let suggestDelayWork = DelayWork(delay: 1.0, noDelayForFirstTask: true)
     private var showHistorySuggest = false
@@ -229,10 +229,6 @@ extension SearchResultViewController: UICollectionViewDelegate {
                     return
                 }
             }
-            if let onSelectVideo {
-                onSelectVideo(data)
-                return
-            }
             let detailVC = VideoDetailViewController.create(aid: data.aid, cid: 0)
             detailVC.present(from: self)
         case let .bangumi(data):
@@ -313,6 +309,14 @@ extension SearchResultViewController: UISearchResultsUpdating {
     }
 
     func updateSearchResults(for searchController: UISearchController, selecting searchSuggestion: any UISearchSuggestion) {
+        if let resume = makeResumeSuggestion(), searchSuggestion.localizedDescription == resume.title {
+            searchController.searchBar.text = nil
+            searchController.searchSuggestions = []
+            if let state = MusicQueueStore.load() {
+                onResumeMusicQueue?(state)
+            }
+            return
+        }
         // 选中建议词后添加搜索历史
         if searchSuggestion.localizedDescription == "清空历史" {
             Settings.clearHistory()
@@ -338,10 +342,23 @@ private extension SearchResultViewController {
         buildHistorySuggestions() + hotSuggests
     }
 
+    private func makeResumeSuggestion() -> SuggestEntry? {
+        guard videoOnlySearch, onResumeMusicQueue != nil,
+              let state = MusicQueueStore.load(),
+              state.items.indices.contains(state.currentIndex)
+        else { return nil }
+        let title = "继续播放：\(state.items[state.currentIndex].displayTitle)"
+        return SuggestEntry(title: title, iconImage: UIImage(systemName: "play.circle"))
+    }
+
     func buildHistorySuggestions() -> [SuggestEntry] {
-        var suggests = Settings.searchHistories.map {
-            SuggestEntry(title: $0, iconImage: UIImage(systemName: "clock"))
+        var suggests = [SuggestEntry]()
+        if let resume = makeResumeSuggestion() {
+            suggests.append(resume)
         }
+        suggests.append(contentsOf: Settings.searchHistories.map {
+            SuggestEntry(title: $0, iconImage: UIImage(systemName: "clock"))
+        })
         if !suggests.isEmpty {
             suggests.append(SuggestEntry(title: "清空历史", iconImage: UIImage(systemName: "trash")))
         }
