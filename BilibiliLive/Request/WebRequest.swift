@@ -504,6 +504,20 @@ extension WebRequest {
                                               "otype": "json"])
     }
 
+    /// 音乐模式专用取流：DASH + 杜比/Hi-Res 音轨（fnval=4048），保留原有视频取流逻辑不变
+    static func requestMusicPlayUrl(aid: Int, cid: Int) async throws -> VideoPlayURLInfo {
+        return try await request(url: EndPoint.playUrl,
+                                 parameters: ["avid": aid,
+                                              "cid": cid,
+                                              "qn": 127,
+                                              "type": "",
+                                              "fnver": 0,
+                                              "fnval": 4048,
+                                              "fourk": 1,
+                                              "try_look": 1,
+                                              "otype": "json"])
+    }
+
     static func requestPcgPlayUrl(aid: Int, cid: Int, options: PlayURLRequestOptions = .regular) async throws -> VideoPlayURLInfo {
         var parameters: [String: Any] = ["avid": aid,
                                          "cid": cid,

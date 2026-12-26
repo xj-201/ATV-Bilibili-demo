@@ -7,7 +7,7 @@ on:
 jobs:
   build:
     name: Build ipa
-    runs-on: macos-26
+    runs-on: macos-26-intel
     permissions:
       contents: write
     steps:
@@ -17,6 +17,9 @@ jobs:
         with:
           xcode-version: 'latest-stable'
       - name: Build
+        env:
+          FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+          FASTLANE_XCODEBUILD_SETTINGS_RETRIES: "4"
         run: |
           fastlane build_unsign_ipa
       - name: Upload artifact
