@@ -72,27 +72,13 @@ final class MusicPlayerViewController: UIViewController {
     deinit {
         loadTask?.cancel()
         lyricsTask?.cancel()
-        cleanupPlayback()
+        removePlaybackObservers()
+        releasePlaybackResources()
     }
 
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        if isBeingDismissed || isMovingFromParent {
-            loadTask?.cancel()
-            lyricsTask?.cancel()
-            cleanupPlayback()
-        }
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .menu }) {
-            loadTask?.cancel()
-            lyricsTask?.cancel()
-            player?.pause()
-            dismiss(animated: true)
-            return
-        }
-        super.pressesEnded(presses, with: event)
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopPlaybackForExit()
     }
 
     // MARK: - UI
@@ -468,7 +454,24 @@ final class MusicPlayerViewController: UIViewController {
         }
     }
 
-    private func cleanupPlayback() {
+    private func stopPlaybackForExit() {
+        loadTask?.cancel()
+        lyricsTask?.cancel()
+        player?.pause()
+        let cleanup = { [weak self] in
+            self?.removePlaybackObservers()
+            self?.releasePlaybackResources()
+        }
+        if let coordinator = transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { _ in
+                cleanup()
+            }
+        } else {
+            DispatchQueue.main.async(execute: cleanup)
+        }
+    }
+
+    private func removePlaybackObservers() {
         if let timeObserver, let player {
             player.removeTimeObserver(timeObserver)
         }
@@ -489,10 +492,13 @@ final class MusicPlayerViewController: UIViewController {
             command.removeTarget(token)
         }
         remoteCommandTokens.removeAll()
-        player?.pause()
+    }
+
+    private func releasePlaybackResources() {
         player?.replaceCurrentItem(with: nil)
         player = nil
         resourceLoaderDelegate?.cancelPendingIndexLoads()
         resourceLoaderDelegate = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 }

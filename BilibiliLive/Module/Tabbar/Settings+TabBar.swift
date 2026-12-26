@@ -95,7 +95,20 @@ extension Settings {
         }
 
         for page in TabBarPage.allConfigurablePages where !used.contains(page) {
-            let section: TabBarPageSection = TabBarPage.defaultTabBarPages.contains(page) ? .tabBar : .personal
+            // 旧版本默认导航栏含“排行榜”；新增“音乐”后把排行榜让位到个人页，保证音乐入口默认在导航栏且总数不超过 8 个
+            if page == .music,
+               let rankingIndex = result.firstIndex(where: { $0.page == .ranking && $0.section == .tabBar })
+            {
+                result[rankingIndex].section = .personal
+            }
+            let preferredSection: TabBarPageSection = TabBarPage.defaultTabBarPages.contains(page) ? .tabBar : .personal
+            let tabBarCount = result.filter { $0.section == .tabBar }.count
+            let section: TabBarPageSection
+            if preferredSection == .tabBar, !page.isFixedInTabBar, tabBarCount >= 8 {
+                section = .personal
+            } else {
+                section = preferredSection
+            }
             result.append(.init(page: page, section: page.isFixedInTabBar ? .tabBar : section))
         }
 
