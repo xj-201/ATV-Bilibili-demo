@@ -472,6 +472,7 @@ final class MusicPlayerViewController: UIViewController {
                 }
                 try Task.checkCancellation()
             }
+            if loadFailed || playerItem.status == .failed { return }
 
             statusLabel.text = playingStatusText()
             playPauseButton.title = "暂停"
