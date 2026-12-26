@@ -383,6 +383,7 @@ final class MusicPlayerViewController: UIViewController {
         do {
             let item = currentItem
             let aid = item.aid
+            MusicQueueStore.save(items: queue, currentIndex: currentIndex)
             let detail = try await WebRequest.requestDetailVideo(aid: aid)
             try Task.checkCancellation()
 
@@ -450,8 +451,17 @@ final class MusicPlayerViewController: UIViewController {
                                                    player: player)
             try Task.checkCancellation()
 
+            loadingIndicator.stopAnimating()
+            isLoadingTrack = false
+            loadFailed = false
+            isRecovering = false
+            isEnded = false
             installTimeObserver(for: player)
             installItemObservers(for: playerItem)
+            if playerItem.status == .failed {
+                handlePlaybackFailure(playerItem.error)
+                return
+            }
 
             if let preservePosition, preservePosition > 0 {
                 let target = CMTime(seconds: preservePosition, preferredTimescale: 600)
@@ -463,16 +473,12 @@ final class MusicPlayerViewController: UIViewController {
                 try Task.checkCancellation()
             }
 
-            loadingIndicator.stopAnimating()
-            isLoadingTrack = false
-            loadFailed = false
-            isRecovering = false
-            isEnded = false
             statusLabel.text = playingStatusText()
             playPauseButton.title = "暂停"
 
             try? AVAudioSession.sharedInstance().setActive(true)
             player.play()
+            guard !Task.isCancelled else { return }
             updateNowPlaying(elapsed: preservePosition ?? 0, rate: 1)
             updateQueueControls()
             setNeedsFocusUpdate()
