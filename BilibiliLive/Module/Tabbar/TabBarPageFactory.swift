@@ -18,12 +18,17 @@ class TabBarPageVCFactory {
         case .music:
             let resultVC = SearchResultViewController()
             resultVC.videoOnlySearch = true
-            resultVC.onSelectVideo = { [weak resultVC] video in
+            resultVC.onSelectVideoList = { [weak resultVC] videos, index in
                 guard let resultVC else { return }
-                let playerVC = MusicPlayerViewController(aid: video.aid,
-                                                         title: video.title,
-                                                         ownerName: video.author,
-                                                         coverURL: video.pic)
+                let items = videos.map {
+                    MusicQueueItem(aid: $0.aid,
+                                   title: $0.title,
+                                   videoTitle: $0.title,
+                                   artist: $0.author,
+                                   duration: Self.parseDuration($0.duration),
+                                   coverURL: $0.pic)
+                }
+                let playerVC = MusicPlayerViewController(queue: items, startIndex: index)
                 playerVC.modalPresentationStyle = .fullScreen
                 resultVC.present(playerVC, animated: true)
             }
@@ -73,5 +78,12 @@ class TabBarPageVCFactory {
         }
         vc.tabBarItem.accessibilityIdentifier = page.rawValue
         return vc
+    }
+
+    private static func parseDuration(_ text: String?) -> TimeInterval? {
+        guard let text else { return nil }
+        let parts = text.split(separator: ":").compactMap { TimeInterval($0) }
+        guard !parts.isEmpty else { return nil }
+        return parts.reduce(0) { $0 * 60 + $1 }
     }
 }

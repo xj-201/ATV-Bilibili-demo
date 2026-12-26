@@ -26,7 +26,8 @@ enum PlayerMediaFactory {
                         streamIndex: Int? = nil,
                         preferredHost: String? = nil,
                         transportMode: MediaTransportMode = .direct,
-                        audioOnly: Bool = false) async throws -> PreparedPlayerMedia
+                        audioOnly: Bool = false,
+                        audioQuality: MusicAudioQuality = .auto) async throws -> PreparedPlayerMedia
     {
         let playURL = URL(string: BilibiliVideoResourceLoaderDelegate.URLs.play)!
         let headers: [String: String] = [
@@ -42,7 +43,8 @@ enum PlayerMediaFactory {
                              streamIndex: streamIndex,
                              preferredHost: preferredHost,
                              transportMode: transportMode,
-                             audioOnly: audioOnly)
+                             audioOnly: audioOnly,
+                             audioQuality: audioQuality)
         asset.resourceLoader.setDelegate(delegate, queue: DispatchQueue(label: "loader.\(aid).\(UUID().uuidString)"))
         try Task.checkCancellation()
         let playable = try await asset.load(.isPlayable)

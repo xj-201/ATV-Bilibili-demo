@@ -12,10 +12,8 @@ import SnapKit
 import UIKit
 
 final class MusicPlayerViewController: UIViewController {
-    private let aid: Int
-    private let fallbackTitle: String
-    private let fallbackOwnerName: String
-    private let fallbackCoverURL: URL?
+    private var queue: [MusicQueueItem]
+    private var currentIndex: Int
 
     private var player: AVPlayer?
     private var resourceLoaderDelegate: BilibiliVideoResourceLoaderDelegate?
@@ -25,10 +23,21 @@ final class MusicPlayerViewController: UIViewController {
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
+    private var itemStatusObservation: NSKeyValueObservation?
     private var remoteCommandTokens = [(MPRemoteCommand, Any)]()
     private var wasPlayingBeforeInterruption = false
     private var isEnded = false
+    private var isLoadingTrack = false
+    private var loadFailed = false
+    private var isRecovering = false
+    private var isStoppingForExit = false
+    private var recoveryAttempts = 0
+    private var triedQualities = Set<MusicAudioQuality>()
+    private var activeQuality: MusicAudioQuality = Settings.musicAudioQuality
+    private var currentPages: [VideoPage] = []
+    private var activeTrack: MusicTrack?
     private var currentDuration: TimeInterval = 0
+    private var currentElapsed: TimeInterval = 0
 
     private let backgroundImageView = UIImageView()
     private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
@@ -40,13 +49,19 @@ final class MusicPlayerViewController: UIViewController {
     private let progressLabel = UILabel()
     private let statusLabel = UILabel()
     private let loadingIndicator = UIActivityIndicatorView(style: .large)
+    private let prevButton = BLCustomTextButton()
     private let playPauseButton = BLCustomTextButton()
+    private let nextButton = BLCustomTextButton()
+    private let qualityButton = BLCustomTextButton()
+    private let pageButton = BLCustomTextButton()
+    private let secondaryStack = UIStackView()
 
-    init(aid: Int, title: String, ownerName: String, coverURL: URL?) {
-        self.aid = aid
-        fallbackTitle = title
-        fallbackOwnerName = ownerName
-        fallbackCoverURL = coverURL
+    init(queue: [MusicQueueItem], startIndex: Int = 0) {
+        let items = queue.isEmpty
+            ? [MusicQueueItem(aid: 0, title: "未知歌曲", artist: "")]
+            : queue
+        self.queue = items
+        self.currentIndex = min(max(0, startIndex), items.count - 1)
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -54,6 +69,18 @@ final class MusicPlayerViewController: UIViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    private var currentItem: MusicQueueItem {
+        queue[currentIndex]
+    }
+
+    private var canGoPrevious: Bool {
+        currentIndex > 0
+    }
+
+    private var canGoNext: Bool {
+        currentIndex + 1 < queue.count
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
@@ -65,20 +92,29 @@ final class MusicPlayerViewController: UIViewController {
         setupUI()
         registerRemoteCommands()
         observeSession()
-        updateMetadata(title: fallbackTitle, ownerName: fallbackOwnerName, coverURL: fallbackCoverURL)
+        updateMetadata(title: currentItem.displayTitle,
+                       ownerName: currentItem.artist,
+                       coverURL: currentItem.coverURL)
         startLoading()
     }
 
     deinit {
         loadTask?.cancel()
         lyricsTask?.cancel()
-        removePlaybackObservers()
+        removeAllObservers()
         releasePlaybackResources()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        stopPlaybackForExit()
+        guard isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true else { return }
+        stopPlaybackForExitIfNeeded()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true || view.window == nil else { return }
+        stopPlaybackForExitIfNeeded()
     }
 
     // MARK: - UI
@@ -120,11 +156,41 @@ final class MusicPlayerViewController: UIViewController {
         loadingIndicator.hidesWhenStopped = true
         loadingIndicator.startAnimating()
 
+        prevButton.title = "上一首"
+        prevButton.titleFont = .systemFont(ofSize: 20, weight: .medium)
+        prevButton.onPrimaryAction = { [weak self] _ in
+            self?.playPrevious()
+        }
+
         playPauseButton.title = "加载中…"
         playPauseButton.titleFont = .systemFont(ofSize: 28, weight: .semibold)
         playPauseButton.onPrimaryAction = { [weak self] _ in
             self?.togglePlayPause()
         }
+
+        nextButton.title = "下一首"
+        nextButton.titleFont = .systemFont(ofSize: 20, weight: .medium)
+        nextButton.onPrimaryAction = { [weak self] _ in
+            self?.playNext()
+        }
+
+        qualityButton.title = "音质：\(activeQuality.title)"
+        qualityButton.titleFont = .systemFont(ofSize: 21, weight: .medium)
+        qualityButton.onPrimaryAction = { [weak self] _ in
+            self?.showQualityPicker()
+        }
+
+        pageButton.title = "分P"
+        pageButton.titleFont = .systemFont(ofSize: 21, weight: .medium)
+        pageButton.onPrimaryAction = { [weak self] _ in
+            self?.showPagePicker()
+        }
+
+        secondaryStack.axis = .horizontal
+        secondaryStack.spacing = 12
+        secondaryStack.alignment = .center
+        secondaryStack.addArrangedSubview(qualityButton)
+        secondaryStack.addArrangedSubview(pageButton)
 
         view.addSubview(backgroundImageView)
         view.addSubview(blurView)
@@ -135,7 +201,10 @@ final class MusicPlayerViewController: UIViewController {
         leftPanel.addSubview(titleLabel)
         leftPanel.addSubview(artistLabel)
         leftPanel.addSubview(progressLabel)
+        leftPanel.addSubview(prevButton)
         leftPanel.addSubview(playPauseButton)
+        leftPanel.addSubview(nextButton)
+        leftPanel.addSubview(secondaryStack)
         leftPanel.addSubview(statusLabel)
 
         backgroundImageView.snp.makeConstraints { $0.edges.equalToSuperview() }
@@ -155,33 +224,59 @@ final class MusicPlayerViewController: UIViewController {
         coverImageView.snp.makeConstraints { make in
             make.centerX.equalToSuperview()
             make.top.equalToSuperview().offset(10)
-            make.width.height.equalTo(280)
+            make.width.height.equalTo(260)
         }
         loadingIndicator.snp.makeConstraints { make in
             make.center.equalTo(coverImageView)
         }
         titleLabel.snp.makeConstraints { make in
-            make.top.equalTo(coverImageView.snp.bottom).offset(20)
+            make.top.equalTo(coverImageView.snp.bottom).offset(16)
             make.leading.trailing.equalToSuperview().inset(10)
         }
         artistLabel.snp.makeConstraints { make in
-            make.top.equalTo(titleLabel.snp.bottom).offset(8)
+            make.top.equalTo(titleLabel.snp.bottom).offset(6)
             make.leading.trailing.equalTo(titleLabel)
         }
         progressLabel.snp.makeConstraints { make in
-            make.top.equalTo(artistLabel.snp.bottom).offset(16)
+            make.top.equalTo(artistLabel.snp.bottom).offset(12)
             make.centerX.equalToSuperview()
         }
         playPauseButton.snp.makeConstraints { make in
-            make.top.equalTo(progressLabel.snp.bottom).offset(18)
+            make.top.equalTo(progressLabel.snp.bottom).offset(14)
             make.centerX.equalToSuperview()
-            make.width.equalTo(240)
-            make.height.equalTo(68)
+            make.width.equalTo(200)
+            make.height.equalTo(66)
+        }
+        prevButton.snp.makeConstraints { make in
+            make.trailing.equalTo(playPauseButton.snp.leading).offset(-10)
+            make.centerY.equalTo(playPauseButton)
+            make.width.equalTo(108)
+            make.height.equalTo(56)
+        }
+        nextButton.snp.makeConstraints { make in
+            make.leading.equalTo(playPauseButton.snp.trailing).offset(10)
+            make.centerY.equalTo(playPauseButton)
+            make.width.equalTo(108)
+            make.height.equalTo(56)
+        }
+        qualityButton.snp.makeConstraints { make in
+            make.width.equalTo(190)
+            make.height.equalTo(52)
+        }
+        pageButton.snp.makeConstraints { make in
+            make.width.equalTo(160)
+            make.height.equalTo(52)
+        }
+        secondaryStack.snp.makeConstraints { make in
+            make.top.equalTo(playPauseButton.snp.bottom).offset(12)
+            make.centerX.equalToSuperview()
         }
         statusLabel.snp.makeConstraints { make in
-            make.top.equalTo(playPauseButton.snp.bottom).offset(12)
+            make.top.equalTo(secondaryStack.snp.bottom).offset(10)
             make.leading.trailing.equalTo(titleLabel)
         }
+
+        updateQueueControls()
     }
 
     private func updateMetadata(title: String, ownerName: String, coverURL: URL?) {
@@ -202,17 +297,73 @@ final class MusicPlayerViewController: UIViewController {
         }
     }
 
+    private func updateQueueControls() {
+        let hasQueue = queue.count > 1
+        prevButton.isHidden = !hasQueue
+        nextButton.isHidden = !hasQueue
+        prevButton.alpha = canGoPrevious ? 1 : 0.35
+        nextButton.alpha = canGoNext ? 1 : 0.35
+        prevButton.isUserInteractionEnabled = canGoPrevious
+        nextButton.isUserInteractionEnabled = canGoNext
+
+        qualityButton.title = "音质：\(activeQuality.title)"
+        pageButton.isHidden = currentPages.count <= 1
+        if currentPages.count > 1 {
+            let pageNumber = currentItem.page ?? 1
+            pageButton.title = "分P \(pageNumber)/\(currentPages.count)"
+        }
+
+        let center = MPRemoteCommandCenter.shared()
+        center.previousTrackCommand.isEnabled = canGoPrevious
+        center.nextTrackCommand.isEnabled = canGoNext
+    }
+
+    private func playingStatusText() -> String {
+        queue.count > 1 ? "正在播放 · \(currentIndex + 1)/\(queue.count)" : "正在播放"
+    }
+
+    private func pausedStatusText() -> String {
+        queue.count > 1 ? "已暂停 · \(currentIndex + 1)/\(queue.count)" : "已暂停"
+    }
+
     // MARK: - Loading / Playback
 
-    private func startLoading() {
+    private func startLoading(preservePosition: TimeInterval? = nil,
+                              quality: MusicAudioQuality? = nil,
+                              isRecovery: Bool = false)
+    {
+        guard !isStoppingForExit else { return }
         loadTask?.cancel()
         lyricsTask?.cancel()
+        teardownCurrentPlayback()
+        if !isRecovery {
+            recoveryAttempts = 0
+            triedQualities.removeAll()
+            isRecovering = false
+        }
+        if preservePosition == nil {
+            currentElapsed = 0
+        } else {
+            currentElapsed = max(0, preservePosition ?? 0)
+        }
+        isEnded = false
+        loadFailed = false
+        isLoadingTrack = true
+        let requested = quality ?? Settings.musicAudioQuality
+        activeQuality = requested
+        triedQualities.insert(requested)
         lyricsView.setLoading()
         statusLabel.text = "正在加载…"
         playPauseButton.title = "加载中…"
         loadingIndicator.startAnimating()
+        updateMetadata(title: currentItem.displayTitle,
+                       ownerName: currentItem.artist,
+                       coverURL: currentItem.coverURL)
+        updateQueueControls()
         loadTask = Task { @MainActor [weak self] in
-            await self?.loadAndPlay()
+            await self?.loadAndPlay(preservePosition: preservePosition,
+                                    quality: requested,
+                                    isRecovery: isRecovery)
         }
     }
 
@@ -227,24 +378,44 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     @MainActor
-    private func loadAndPlay() async {
+    private func loadAndPlay(preservePosition: TimeInterval?, quality: MusicAudioQuality, isRecovery: Bool) async {
         do {
+            let item = currentItem
+            let aid = item.aid
             let detail = try await WebRequest.requestDetailVideo(aid: aid)
             try Task.checkCancellation()
 
             let pages = detail.View.pages ?? []
-            let page = pages.first
-            let cid = page?.cid ?? detail.View.cid
-            let title = pages.count > 1 ? (page?.part ?? detail.View.title) : detail.View.title
+            currentPages = pages
+            let selectedPage = resolvePage(for: item, pages: pages)
+            let cid = selectedPage?.cid ?? detail.View.cid
+            let title: String
+            if pages.count > 1, let selectedPage {
+                title = selectedPage.part.isEmpty ? "P\(selectedPage.page)" : selectedPage.part
+            } else {
+                title = detail.View.title
+            }
             let ownerName = detail.View.owner.name
             let coverURL = detail.View.pic
+            let duration = TimeInterval(detail.View.duration)
+
+            queue[currentIndex].cid = cid
+            queue[currentIndex].page = selectedPage?.page ?? item.page ?? 1
+            queue[currentIndex].title = title
+            queue[currentIndex].videoTitle = detail.View.title
+            queue[currentIndex].artist = ownerName
+            queue[currentIndex].duration = duration
+            queue[currentIndex].coverURL = coverURL
+            MusicQueueStore.save(items: queue, currentIndex: currentIndex)
 
             updateMetadata(title: title, ownerName: ownerName, coverURL: coverURL)
+            updateQueueControls()
             statusLabel.text = "正在获取音频流…"
 
             let urlInfo = try await WebRequest.requestMusicPlayUrl(aid: aid, cid: cid)
             try Task.checkCancellation()
             currentDuration = TimeInterval(urlInfo.dash.duration)
+
             let track = MusicTrack(aid: aid,
                                    cid: cid,
                                    bvid: detail.View.bvid,
@@ -253,18 +424,20 @@ final class MusicPlayerViewController: UIViewController {
                                    artist: ownerName,
                                    duration: currentDuration,
                                    coverURL: coverURL)
+            activeTrack = track
             startLyrics(for: track)
 
             let prepared = try await PlayerMediaFactory.prepare(aid: aid,
                                                                 urlInfo: urlInfo,
                                                                 playerInfo: nil,
                                                                 transportMode: .direct,
-                                                                audioOnly: true)
+                                                                audioOnly: true,
+                                                                audioQuality: quality)
             try Task.checkCancellation()
 
-            let item = AVPlayerItem(asset: prepared.asset)
-            item.preferredForwardBufferDuration = 15
-            let player = AVPlayer(playerItem: item)
+            let playerItem = AVPlayerItem(asset: prepared.asset)
+            playerItem.preferredForwardBufferDuration = 15
+            let player = AVPlayer(playerItem: playerItem)
             player.automaticallyWaitsToMinimizeStalling = true
             self.player = player
             resourceLoaderDelegate = prepared.delegate
@@ -277,25 +450,94 @@ final class MusicPlayerViewController: UIViewController {
             try Task.checkCancellation()
 
             installTimeObserver(for: player)
-            installItemObservers(for: item)
+            installItemObservers(for: playerItem)
+
+            if let preservePosition, preservePosition > 0 {
+                let target = CMTime(seconds: preservePosition, preferredTimescale: 600)
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+                        continuation.resume()
+                    }
+                }
+                try Task.checkCancellation()
+            }
+
             loadingIndicator.stopAnimating()
-            statusLabel.text = "正在播放"
+            isLoadingTrack = false
+            loadFailed = false
+            isRecovering = false
+            isEnded = false
+            statusLabel.text = playingStatusText()
             playPauseButton.title = "暂停"
 
             try? AVAudioSession.sharedInstance().setActive(true)
             player.play()
-            updateNowPlaying(elapsed: 0, rate: 1)
+            updateNowPlaying(elapsed: preservePosition ?? 0, rate: 1)
+            updateQueueControls()
             setNeedsFocusUpdate()
             updateFocusIfNeeded()
         } catch is CancellationError {
             return
         } catch {
+            guard !isStoppingForExit, !Task.isCancelled else { return }
             Logger.warn("[music] load failed: \(error)")
-            loadingIndicator.stopAnimating()
-            statusLabel.text = "加载失败"
+            isLoadingTrack = false
+            handleLoadFailure(error, preservePosition: preservePosition)
+        }
+    }
+
+    private func resolvePage(for item: MusicQueueItem, pages: [VideoPage]) -> VideoPage? {
+        guard !pages.isEmpty else { return nil }
+        if let cid = item.cid, let match = pages.first(where: { $0.cid == cid }) {
+            return match
+        }
+        if let pageNumber = item.page, let match = pages.first(where: { $0.page == pageNumber }) {
+            return match
+        }
+        return pages.first
+    }
+
+    private func handleLoadFailure(_ error: Error, preservePosition: TimeInterval?) {
+        guard !isStoppingForExit else { return }
+        let position = preservePosition ?? currentElapsed
+        if recoveryAttempts < 2, let nextQuality = nextRetryQuality() {
+            recoveryAttempts += 1
+            isRecovering = true
+            Logger.info("[music] retry \(recoveryAttempts) with quality \(nextQuality.rawValue)")
+            startLoading(preservePosition: position, quality: nextQuality, isRecovery: true)
+            return
+        }
+        isRecovering = false
+        loadFailed = true
+        loadingIndicator.stopAnimating()
+        statusLabel.text = "加载失败"
+        playPauseButton.title = "重试"
+        lyricsView.setLyrics(nil)
+        updateQueueControls()
+        showLoadError(error)
+    }
+
+    private func nextRetryQuality() -> MusicAudioQuality? {
+        let candidates: [MusicAudioQuality] = [.high, .medium, .low, .auto]
+        return candidates.first { !triedQualities.contains($0) }
+    }
+
+    private func handlePlaybackFailure(_ error: Error?) {
+        guard !isStoppingForExit, !isRecovering, !isLoadingTrack, loadFailed == false else { return }
+        let position = currentElapsed
+        Logger.warn("[music] playback failed: \(error?.localizedDescription ?? "unknown")")
+        isRecovering = true
+        if recoveryAttempts < 2, let nextQuality = nextRetryQuality() {
+            recoveryAttempts += 1
+            Logger.info("[music] playback retry \(recoveryAttempts) with quality \(nextQuality.rawValue)")
+            startLoading(preservePosition: position, quality: nextQuality, isRecovery: true)
+        } else {
+            isRecovering = false
+            loadFailed = true
+            statusLabel.text = "播放失败"
             playPauseButton.title = "重试"
-            lyricsView.setLyrics(nil)
-            showLoadError(error)
+            player?.pause()
+            updateQueueControls()
         }
     }
 
@@ -307,6 +549,7 @@ final class MusicPlayerViewController: UIViewController {
                                                       queue: .main) { [weak self] time in
             guard let self else { return }
             let elapsed = time.seconds.isFinite ? max(0, time.seconds) : 0
+            currentElapsed = elapsed
             let duration = effectiveDuration()
             progressLabel.text = "\(TimeInterval(elapsed).timeString()) / \(TimeInterval(duration).timeString())"
             lyricsView.update(time: elapsed)
@@ -319,27 +562,35 @@ final class MusicPlayerViewController: UIViewController {
                                                              object: item,
                                                              queue: .main) { [weak self] _ in
             guard let self else { return }
-            isEnded = true
-            statusLabel.text = "播放结束"
-            playPauseButton.title = "重新播放"
-            updateNowPlaying(elapsed: effectiveDuration(), rate: 0)
+            if canGoNext {
+                playNext()
+            } else {
+                isEnded = true
+                statusLabel.text = "播放结束"
+                playPauseButton.title = "重新播放"
+                updateNowPlaying(elapsed: effectiveDuration(), rate: 0)
+            }
         }
         failObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime,
                                                               object: item,
                                                               queue: .main) { [weak self] note in
             guard let self else { return }
             let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-            Logger.warn("[music] playback failed: \(error?.localizedDescription ?? "unknown")")
-            statusLabel.text = "播放失败"
-            playPauseButton.title = "重试"
-            player?.pause()
+            handlePlaybackFailure(error)
+        }
+        itemStatusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            let error = item.error
+            DispatchQueue.main.async {
+                self?.handlePlaybackFailure(error)
+            }
         }
     }
 
     private func togglePlayPause() {
         guard let player else {
-            if fallbackStatusIsFailure {
-                startLoading()
+            if loadFailed {
+                startLoading(preservePosition: currentElapsed, quality: activeQuality)
             }
             return
         }
@@ -354,10 +605,6 @@ final class MusicPlayerViewController: UIViewController {
         }
     }
 
-    private var fallbackStatusIsFailure: Bool {
-        statusLabel.text == "加载失败" || statusLabel.text == "播放失败" || statusLabel.text == "播放结束"
-    }
-
     private func performPlay() {
         guard let player else { return }
         if isEnded {
@@ -365,16 +612,30 @@ final class MusicPlayerViewController: UIViewController {
             player.seek(to: .zero)
         }
         player.play()
-        statusLabel.text = "正在播放"
+        statusLabel.text = playingStatusText()
         playPauseButton.title = "暂停"
         updateNowPlaying()
     }
 
     private func performPause() {
         player?.pause()
-        statusLabel.text = "已暂停"
+        statusLabel.text = pausedStatusText()
         playPauseButton.title = "播放"
         updateNowPlaying()
+    }
+
+    private func playNext() {
+        guard canGoNext else { return }
+        currentIndex += 1
+        MusicQueueStore.save(items: queue, currentIndex: currentIndex)
+        startLoading(preservePosition: nil, quality: Settings.musicAudioQuality)
+    }
+
+    private func playPrevious() {
+        guard canGoPrevious else { return }
+        currentIndex -= 1
+        MusicQueueStore.save(items: queue, currentIndex: currentIndex)
+        startLoading(preservePosition: nil, quality: Settings.musicAudioQuality)
     }
 
     private func effectiveDuration() -> TimeInterval {
@@ -401,8 +662,65 @@ final class MusicPlayerViewController: UIViewController {
 
     private func showLoadError(_ error: Error) {
         let alert = UIAlertController(title: "音乐加载失败", message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.startLoading(preservePosition: self.currentElapsed, quality: self.activeQuality)
+        })
         alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
         present(alert, animated: true)
+    }
+
+    // MARK: - Quality / Pages
+
+    private func showQualityPicker() {
+        let current = Settings.musicAudioQuality
+        let alert = UIAlertController(title: "音乐音质", message: "播放失败会自动降级到 AAC", preferredStyle: .alert)
+        for quality in MusicAudioQuality.allCases {
+            let title = quality == current ? "✓ \(quality.title)" : quality.title
+            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                guard let self else { return }
+                Settings.musicAudioQuality = quality
+                self.selectionChanged(quality: quality)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func selectionChanged(quality: MusicAudioQuality) {
+        let position = currentElapsed
+        recoveryAttempts = 0
+        triedQualities.removeAll()
+        isRecovering = false
+        activeQuality = quality
+        updateQueueControls()
+        startLoading(preservePosition: position, quality: quality)
+    }
+
+    private func showPagePicker() {
+        guard currentPages.count > 1 else { return }
+        let alert = UIAlertController(title: "选择分P", message: nil, preferredStyle: .alert)
+        for page in currentPages {
+            let title = page.part.isEmpty ? "P\(page.page)" : "P\(page.page) \(page.part)"
+            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.switchToPage(page)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func switchToPage(_ page: VideoPage) {
+        queue[currentIndex].cid = page.cid
+        queue[currentIndex].page = page.page
+        queue[currentIndex].title = page.part.isEmpty ? "P\(page.page)" : page.part
+        MusicQueueStore.save(items: queue, currentIndex: currentIndex)
+        recoveryAttempts = 0
+        triedQualities.removeAll()
+        isRecovering = false
+        currentPages = []
+        updateQueueControls()
+        startLoading(preservePosition: nil, quality: Settings.musicAudioQuality)
     }
 
     // MARK: - Remote Commands / Session
@@ -412,6 +730,8 @@ final class MusicPlayerViewController: UIViewController {
         center.playCommand.isEnabled = true
         center.pauseCommand.isEnabled = true
         center.togglePlayPauseCommand.isEnabled = true
+        center.nextTrackCommand.isEnabled = canGoNext
+        center.previousTrackCommand.isEnabled = canGoPrevious
 
         remoteCommandTokens.append((center.playCommand, center.playCommand.addTarget { [weak self] _ in
             DispatchQueue.main.async { self?.performPlay() }
@@ -423,6 +743,14 @@ final class MusicPlayerViewController: UIViewController {
         }))
         remoteCommandTokens.append((center.togglePlayPauseCommand, center.togglePlayPauseCommand.addTarget { [weak self] _ in
             DispatchQueue.main.async { self?.togglePlayPause() }
+            return .success
+        }))
+        remoteCommandTokens.append((center.nextTrackCommand, center.nextTrackCommand.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.playNext() }
+            return .success
+        }))
+        remoteCommandTokens.append((center.previousTrackCommand, center.previousTrackCommand.addTarget { [weak self] _ in
+            DispatchQueue.main.async { self?.playPrevious() }
             return .success
         }))
     }
@@ -454,13 +782,18 @@ final class MusicPlayerViewController: UIViewController {
         }
     }
 
-    private func stopPlaybackForExit() {
+    // MARK: - Teardown
+
+    private func stopPlaybackForExitIfNeeded() {
+        guard !isStoppingForExit else { return }
+        isStoppingForExit = true
         loadTask?.cancel()
         lyricsTask?.cancel()
         player?.pause()
         let cleanup = { [weak self] in
-            self?.removePlaybackObservers()
+            self?.removeAllObservers()
             self?.releasePlaybackResources()
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         }
         if let coordinator = transitionCoordinator {
             coordinator.animate(alongsideTransition: nil) { _ in
@@ -471,7 +804,12 @@ final class MusicPlayerViewController: UIViewController {
         }
     }
 
-    private func removePlaybackObservers() {
+    private func teardownCurrentPlayback() {
+        removeItemObservers()
+        releasePlaybackResources()
+    }
+
+    private func removeItemObservers() {
         if let timeObserver, let player {
             player.removeTimeObserver(timeObserver)
         }
@@ -484,6 +822,12 @@ final class MusicPlayerViewController: UIViewController {
             NotificationCenter.default.removeObserver(failObserver)
         }
         failObserver = nil
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
+    }
+
+    private func removeAllObservers() {
+        removeItemObservers()
         if let interruptionObserver {
             NotificationCenter.default.removeObserver(interruptionObserver)
         }
@@ -495,10 +839,10 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func releasePlaybackResources() {
+        player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
         resourceLoaderDelegate?.cancelPendingIndexLoads()
         resourceLoaderDelegate = nil
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 }

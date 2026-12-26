@@ -54,6 +54,9 @@ enum Settings {
     @UserDefault("Settings.losslessAudio", defaultValue: false)
     static var losslessAudio: Bool
 
+    @UserDefaultCodable("Settings.musicAudioQuality", defaultValue: .auto)
+    static var musicAudioQuality: MusicAudioQuality
+
     @UserDefault("Settings.preferAvc", defaultValue: false)
     static var preferAvc: Bool
 

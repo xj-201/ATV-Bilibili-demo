@@ -273,26 +273,8 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
         return playList
     }
 
-    private func addAudioOnlyPlayback(info: VideoPlayURLInfo, duration: Int) {
-        var candidates = [VideoPlayURLInfo.DashInfo.DashMediaInfo]()
-        if Settings.losslessAudio {
-            if let dolby = info.dash.dolby?.audio?.first {
-                candidates.append(dolby)
-            }
-            if let flac = info.dash.flac?.audio {
-                candidates.append(flac)
-            }
-        }
-        let normalAudios = (info.dash.audio ?? []).sorted { $0.id > $1.id }
-        candidates.append(contentsOf: normalAudios)
-        if candidates.isEmpty {
-            if let dolby = info.dash.dolby?.audio?.first {
-                candidates.append(dolby)
-            }
-            if let flac = info.dash.flac?.audio {
-                candidates.append(flac)
-            }
-        }
+    private func addAudioOnlyPlayback(info: VideoPlayURLInfo, duration: Int, quality: MusicAudioQuality) {
+        let candidates = audioOnlyCandidates(for: info, quality: quality)
 
         guard let selected = candidates.first(where: { !$0.playableURLs.isEmpty }),
               let url = selected.playableURLs.first
@@ -312,6 +294,40 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
         videoInfo.append(PlaybackInfo(info: selected, url: url, duration: duration))
         hasAudioInMasterListAdded = true
         Logger.info("audio-only selected id=\(selected.id) codec=\(selected.codecs) bandwidth=\(bandwidth)")
+    }
+
+    private func audioOnlyCandidates(for info: VideoPlayURLInfo, quality: MusicAudioQuality) -> [VideoPlayURLInfo.DashInfo.DashMediaInfo] {
+        var lossless = [VideoPlayURLInfo.DashInfo.DashMediaInfo]()
+        if let dolby = info.dash.dolby?.audio?.first {
+            lossless.append(dolby)
+        }
+        if let flac = info.dash.flac?.audio {
+            lossless.append(flac)
+        }
+        let normalDesc = (info.dash.audio ?? []).sorted { $0.bandwidth > $1.bandwidth }
+        let normalAsc = normalDesc.reversed().map { $0 }
+
+        let ordered: ([VideoPlayURLInfo.DashInfo.DashMediaInfo], [VideoPlayURLInfo.DashInfo.DashMediaInfo]) -> [VideoPlayURLInfo.DashInfo.DashMediaInfo] = { primary, fallback in
+            var seen = Set<VideoPlayURLInfo.DashInfo.DashMediaInfo>()
+            return (primary + fallback).filter { seen.insert($0).inserted }
+        }
+
+        switch quality {
+        case .auto:
+            return Settings.losslessAudio
+                ? ordered(lossless, normalDesc)
+                : ordered(normalDesc, lossless)
+        case .lossless:
+            return ordered(lossless, normalDesc)
+        case .high:
+            return ordered(normalDesc, lossless)
+        case .medium:
+            let target = 132_000
+            let closest = normalDesc.sorted { abs($0.bandwidth - target) < abs($1.bandwidth - target) }
+            return ordered(closest, lossless)
+        case .low:
+            return ordered(normalAsc, lossless)
+        }
     }
 
     private func addAudioPlayBackInfo(info: VideoPlayURLInfo.DashInfo.DashMediaInfo, url: String, duration: Int) {
@@ -401,7 +417,7 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
         playlists.append(playList)
     }
 
-    func setBilibili(info: VideoPlayURLInfo, subtitles: [SubtitleData], aid: Int, maxQuality: Int? = nil, streamIndex: Int? = nil, preferredHost: String? = nil, transportMode: MediaTransportMode = .direct, audioOnly: Bool = false) {
+    func setBilibili(info: VideoPlayURLInfo, subtitles: [SubtitleData], aid: Int, maxQuality: Int? = nil, streamIndex: Int? = nil, preferredHost: String? = nil, transportMode: MediaTransportMode = .direct, audioOnly: Bool = false, audioQuality: MusicAudioQuality = .auto) {
         playInfo = info
         self.aid = aid
         self.preferredHost = preferredHost
@@ -414,7 +430,7 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
 
         if audioOnly {
             isHDR = false
-            addAudioOnlyPlayback(info: info, duration: info.dash.duration)
+            addAudioOnlyPlayback(info: info, duration: info.dash.duration, quality: audioQuality)
             masterPlaylist.append("\n#EXT-X-ENDLIST\n")
             Logger.debug("audio-only masterPlaylist: \(masterPlaylist)")
             return

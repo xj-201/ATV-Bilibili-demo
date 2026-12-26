@@ -25,6 +25,7 @@ class SearchResultViewController: UIViewController {
     @Published var searchText: String = ""
     var videoOnlySearch = false
     var onSelectVideo: ((SearchResult.Video) -> Void)?
+    var onSelectVideoList: (([SearchResult.Video], Int) -> Void)?
     var cancellable: Cancellable?
     private let suggestDelayWork = DelayWork(delay: 1.0, noDelayForFirstTask: true)
     private var showHistorySuggest = false
@@ -218,6 +219,16 @@ extension SearchResultViewController: UICollectionViewDelegate {
         guard let data = dataSource.itemIdentifier(for: indexPath) else { return }
         switch data {
         case let .video(data):
+            if let onSelectVideoList {
+                let videos = currentSnapshot.itemIdentifiers.compactMap { item -> SearchResult.Video? in
+                    guard case let .video(video) = item else { return nil }
+                    return video
+                }
+                if let index = videos.firstIndex(where: { $0.aid == data.aid && $0.title == data.title }) {
+                    onSelectVideoList(videos, index)
+                    return
+                }
+            }
             if let onSelectVideo {
                 onSelectVideo(data)
                 return
