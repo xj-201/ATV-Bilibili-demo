@@ -125,7 +125,9 @@ final class MusicPlayerViewController: UIViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        guard isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true || view.window == nil else { return }
+        let isLeaving = isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true
+        // 全屏模态（如合集列表）覆盖时 view.window 可能为 nil，但 presentedViewController 非空，不能当作退出
+        guard isLeaving || (presentedViewController == nil && view.window == nil) else { return }
         stopPlaybackForExitIfNeeded()
     }
 
