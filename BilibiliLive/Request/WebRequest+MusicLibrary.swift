@@ -1,0 +1,80 @@
+//
+//  WebRequest+MusicLibrary.swift
+//  BilibiliLive
+//
+//  B 站音乐资料库只读接口：收藏夹、稍后再看、关注 UP、UP 投稿。
+//  本文件不包含任何收藏/关注/稍后再看写操作。
+//
+
+import Foundation
+
+extension WebRequest {
+    // MARK: - 收藏夹
+
+    struct MusicCollectedFolder: Codable, Hashable {
+        let id: Int
+        let title: String
+        let type: Int?
+        let media_count: Int?
+    }
+
+    /// 已收藏的收藏夹/合集列表（只读）；type=21 为合集，其余按收藏夹处理。
+    static func requestMusicCollectedFolders() async throws -> [MusicCollectedFolder] {
+        guard let mid = ApiRequest.getToken()?.mid else { return [] }
+        struct Resp: Codable {
+            let list: [MusicCollectedFolder]?
+        }
+        let resp: Resp = try await request(method: .get,
+                                           url: EndPoint.favFolderCollectedList,
+                                           parameters: ["up_mid": mid, "pn": 1, "ps": 100, "platform": "web"])
+        return resp.list ?? []
+    }
+
+    // MARK: - 关注 UP / UP 投稿
+
+    struct MusicFollowingUser: Codable, Hashable {
+        let mid: Int
+        let uname: String
+        let face: URL?
+        let sign: String?
+    }
+
+    static func requestMusicFollowings(page: Int, pageSize: Int = 20) async throws -> [MusicFollowingUser] {
+        guard let mid = ApiRequest.getToken()?.mid else { return [] }
+        struct Resp: Codable {
+            let list: [MusicFollowingUser]
+        }
+        let resp: Resp = try await request(url: "https://api.bilibili.com/x/relation/followings",
+                                           parameters: ["vmid": mid, "order_type": "attention", "pn": page, "ps": pageSize])
+        return resp.list
+    }
+
+    struct MusicUpSubmission: Codable, Hashable {
+        let aid: Int
+        let title: String
+        let author: String?
+        let pic: URL?
+        let length: String?
+        let play: Int?
+        let danmaku: Int?
+        let bvid: String?
+        let ctime: Int?
+    }
+
+    static func requestMusicUpSubmissions(mid: Int, page: Int, pageSize: Int = 20) async throws -> [MusicUpSubmission] {
+        struct Resp: Codable {
+            let list: List
+
+            struct List: Codable {
+                let vlist: [MusicUpSubmission]
+            }
+        }
+        let resp: Resp = try await request(url: EndPoint.upSpace,
+                                           parameters: ["mid": mid,
+                                                        "pn": page,
+                                                        "ps": pageSize,
+                                                        "platform": "web",
+                                                        "web_location": "1550101"])
+        return resp.list.vlist
+    }
+}

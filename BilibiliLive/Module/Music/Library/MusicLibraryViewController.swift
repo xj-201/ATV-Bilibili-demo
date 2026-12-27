@@ -11,11 +11,11 @@ import UIKit
 final class MusicLibraryViewController: CategoryViewController {
     override func viewDidLoad() {
         categories = [
-            CategoryDisplayModel(title: "收藏夹", contentVC: MusicLibraryPlaceholderViewController(title: "收藏夹")),
+            CategoryDisplayModel(title: "收藏夹", contentVC: MusicFavFolderListViewController()),
             CategoryDisplayModel(title: "合集", contentVC: MusicLibraryPlaceholderViewController(title: "合集")),
-            CategoryDisplayModel(title: "稍后再看", contentVC: MusicLibraryPlaceholderViewController(title: "稍后再看")),
+            CategoryDisplayModel(title: "稍后再看", contentVC: MusicToViewListViewController()),
             CategoryDisplayModel(title: "历史记录", contentVC: MusicLibraryPlaceholderViewController(title: "历史记录")),
-            CategoryDisplayModel(title: "关注 UP", contentVC: MusicLibraryPlaceholderViewController(title: "关注 UP")),
+            CategoryDisplayModel(title: "关注 UP", contentVC: MusicFollowingListViewController()),
         ]
         super.viewDidLoad()
     }
