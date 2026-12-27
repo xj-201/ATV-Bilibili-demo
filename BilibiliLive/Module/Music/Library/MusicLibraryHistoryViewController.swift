@@ -19,8 +19,8 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
     override var sourceTitle: String? { "历史记录" }
     override var sourceCursor: String? { sourceCursorValue }
 
-    override func isLastPage(_ result: [MusicLibraryItem]) -> Bool {
-        return !hasMore || result.isEmpty
+    override func isLastPage(_ result: [MusicLibraryItem], rawCount: Int) -> Bool {
+        return !hasMore
     }
 
     override func request(page: Int) async throws -> [MusicLibraryItem] {

@@ -70,8 +70,8 @@ final class MusicFavContentViewController: MusicLibraryPlayableListViewControlle
     override var sourceID: String? { "\(folderID)" }
     override var sourceTitle: String? { folderTitle }
 
-    override func request(page: Int) async throws -> [MusicLibraryItem] {
+    override func requestPage(page: Int) async throws -> (items: [MusicLibraryItem], rawCount: Int) {
         let medias = try await WebRequest.requestFavVideos(mid: String(folderID), page: page)
-        return medias.compactMap { MusicLibraryItem.from(favData: $0) }
+        return (medias.compactMap { MusicLibraryItem.from(favData: $0) }, medias.count)
     }
 }

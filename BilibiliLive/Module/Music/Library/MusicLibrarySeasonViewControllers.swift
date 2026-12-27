@@ -91,12 +91,12 @@ final class MusicSeasonContentViewController: MusicLibraryPlayableListViewContro
     override var sourceID: String? { sourceSeasonID }
     override var sourceTitle: String? { seasonTitle }
 
-    override func request(page: Int) async throws -> [MusicLibraryItem] {
+    override func requestPage(page: Int) async throws -> (items: [MusicLibraryItem], rawCount: Int) {
         if let ugcEpisodes {
-            return page == 1 ? ugcEpisodes : []
+            return (page == 1 ? ugcEpisodes : [], ugcEpisodes.count)
         }
-        guard let seasonID else { return [] }
+        guard let seasonID else { return ([], 0) }
         let medias = try await WebRequest.requestFavSeason(seasonId: String(seasonID), page: page)
-        return medias.compactMap { MusicLibraryItem.from(favData: $0) }
+        return (medias.compactMap { MusicLibraryItem.from(favData: $0) }, medias.count)
     }
 }

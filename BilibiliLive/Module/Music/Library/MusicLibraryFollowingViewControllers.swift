@@ -57,8 +57,8 @@ final class MusicUPSubmissionsViewController: MusicLibraryPlayableListViewContro
     override var sourceID: String? { "\(mid)" }
     override var sourceTitle: String? { upName }
 
-    override func request(page: Int) async throws -> [MusicLibraryItem] {
+    override func requestPage(page: Int) async throws -> (items: [MusicLibraryItem], rawCount: Int) {
         let list = try await WebRequest.requestMusicUpSubmissions(mid: mid, page: page, pageSize: 20)
-        return list.compactMap { MusicLibraryItem.from(upSubmission: $0) }
+        return (list.compactMap { MusicLibraryItem.from(upSubmission: $0) }, list.count)
     }
 }

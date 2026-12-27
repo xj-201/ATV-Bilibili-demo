@@ -47,6 +47,7 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
 
     func setupCollectionView() {
         collectionVC.pageSize = 20
+        collectionVC.autoLoadMoreWhenFewItems = false
         collectionVC.didSelect = { [weak self] record in
             guard let self, let item = record as? T else { return }
             self.didSelectItem(item)
@@ -75,10 +76,16 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
         return [T]()
     }
 
+    /// 返回当前页映射后的列表项与接口原始条数；映射会过滤条目时由子类覆写 rawCount。
+    func requestPage(page: Int) async throws -> (items: [T], rawCount: Int) {
+        let result = try await request(page: page)
+        return (result, result.count)
+    }
+
     func didSelectItem(_ item: T) {}
 
-    func isLastPage(_ result: [T]) -> Bool {
-        return result.isEmpty || result.count < collectionVC.pageSize - 5
+    func isLastPage(_ result: [T], rawCount: Int) -> Bool {
+        return rawCount == 0 || rawCount < collectionVC.pageSize - 5
     }
 
     func reloadData() {
@@ -97,7 +104,12 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
     }
 
     private func loadMore() {
-        guard supportsPagination, !hasFinished, !isLoading else { return }
+        guard supportsPagination, !hasFinished else {
+            collectionVC.finished = true
+            collectionVC.resetLoading()
+            return
+        }
+        guard !isLoading else { return }
         page += 1
         loadPage(page, replace: false)
     }
@@ -116,19 +128,30 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
                 }
             }
             do {
-                let result = try await self.request(page: targetPage)
-                guard !Task.isCancelled, token == self.loadToken else { return }
+                let pageResult = try await self.requestPage(page: targetPage)
+                let result = pageResult.items
+                let rawCount = pageResult.rawCount
+                guard !Task.isCancelled, token == self.loadToken else {
+                    if token == self.loadToken {
+                        self.collectionVC.resetLoading()
+                    }
+                    return
+                }
                 if replace {
                     self.items = result
-                    self.collectionVC.displayDatas = result
+                    self.collectionVC.displayDatas = []
+                    self.collectionVC.appendData(displayData: result, rawCount: rawCount)
                 } else {
                     let existing = self.items
                     let appended = result.filter { !existing.contains($0) }
                     self.items.append(contentsOf: appended)
-                    self.collectionVC.appendData(displayData: result)
+                    self.collectionVC.appendData(displayData: result, rawCount: rawCount)
                 }
-                if self.isLastPage(result) {
-                    self.hasFinished = true
+                let isLast = !self.supportsPagination || self.isLastPage(result, rawCount: rawCount)
+                self.hasFinished = isLast
+                self.collectionVC.finished = isLast
+                if isLast {
+                    self.collectionVC.resetLoading()
                 }
                 if self.items.isEmpty {
                     self.showStatusMessage(self.emptyMessage)
@@ -136,6 +159,9 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
                     self.statusLabel.isHidden = true
                 }
             } catch is CancellationError {
+                if token == self.loadToken {
+                    self.collectionVC.resetLoading()
+                }
                 return
             } catch {
                 guard token == self.loadToken else { return }
@@ -143,9 +169,16 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
                 if replace {
                     self.items = []
                     self.collectionVC.displayDatas = []
+                    self.hasFinished = true
+                    self.collectionVC.finished = true
                     self.showStatusMessage(self.loadErrorMessage(error))
                 } else {
-                    self.hasFinished = true
+                    // 翻页失败时回退页码并复位 Feed 加载态，允许再次滚动到末尾重试
+                    self.page = max(1, targetPage - 1)
+                    self.hasFinished = false
+                    self.collectionVC.finished = false
+                    self.collectionVC.resetLoading()
+                    self.showStatusMessage("加载更多失败，请稍后重试")
                 }
             }
         }
