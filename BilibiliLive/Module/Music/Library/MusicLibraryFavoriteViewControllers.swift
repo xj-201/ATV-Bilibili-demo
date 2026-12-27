@@ -11,12 +11,14 @@ struct MusicLibraryFolderItem: DisplayData, Hashable {
     let id: Int
     let title: String
     let mediaCount: Int?
+    /// true 为自建收藏夹（fav/resource/list）；false 为已收藏的他人收藏夹（space/fav/season/list）。
+    let isCreatedBySelf: Bool
 
     var ownerName: String {
         if let mediaCount {
             return "\(mediaCount) 个视频"
         }
-        return "收藏夹"
+        return isCreatedBySelf ? "收藏夹" : "已收藏"
     }
 
     var pic: URL? { nil }
@@ -32,18 +34,25 @@ final class MusicFavFolderListViewController: MusicLibraryListViewController<Mus
         let created = try await WebRequest.requestFavVideosList()
         let collected = (try? await WebRequest.requestMusicCollectedFolders()) ?? []
         let createdItems = created.map {
-            MusicLibraryFolderItem(id: $0.id, title: $0.title, mediaCount: nil)
+            MusicLibraryFolderItem(id: $0.id, title: $0.title, mediaCount: nil, isCreatedBySelf: true)
         }
+        var seenIDs = Set(createdItems.map(\.id))
         let collectedItems = collected
-            .filter { $0.type != 21 }
+            .filter { $0.type != 21 && !seenIDs.contains($0.id) }
             .map {
-                MusicLibraryFolderItem(id: $0.id, title: $0.title, mediaCount: $0.media_count)
+                seenIDs.insert($0.id)
+                return MusicLibraryFolderItem(id: $0.id,
+                                              title: $0.title,
+                                              mediaCount: $0.media_count,
+                                              isCreatedBySelf: false)
             }
         return createdItems + collectedItems
     }
 
     override func didSelectItem(_ item: MusicLibraryFolderItem) {
-        let vc = MusicFavContentViewController(folderID: item.id, folderTitle: item.title)
+        let vc = MusicFavContentViewController(folderID: item.id,
+                                               folderTitle: item.title,
+                                               isCreatedBySelf: item.isCreatedBySelf)
         vc.modalPresentationStyle = .fullScreen
         present(vc, animated: true)
     }
@@ -52,10 +61,12 @@ final class MusicFavFolderListViewController: MusicLibraryListViewController<Mus
 final class MusicFavContentViewController: MusicLibraryPlayableListViewController {
     private let folderID: Int
     private let folderTitle: String
+    private let isCreatedBySelf: Bool
 
-    init(folderID: Int, folderTitle: String) {
+    init(folderID: Int, folderTitle: String, isCreatedBySelf: Bool) {
         self.folderID = folderID
         self.folderTitle = folderTitle
+        self.isCreatedBySelf = isCreatedBySelf
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -71,7 +82,12 @@ final class MusicFavContentViewController: MusicLibraryPlayableListViewControlle
     override var sourceTitle: String? { folderTitle }
 
     override func requestPage(page: Int) async throws -> (items: [MusicLibraryItem], rawCount: Int) {
-        let medias = try await WebRequest.requestFavVideos(mid: String(folderID), page: page)
+        let medias: [FavData]
+        if isCreatedBySelf {
+            medias = try await WebRequest.requestFavVideos(mid: String(folderID), page: page)
+        } else {
+            medias = try await WebRequest.requestFavSeason(seasonId: String(folderID), page: page)
+        }
         return (medias.compactMap { MusicLibraryItem.from(favData: $0) }, medias.count)
     }
 }
