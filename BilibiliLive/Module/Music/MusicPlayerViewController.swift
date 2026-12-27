@@ -599,8 +599,8 @@ final class MusicPlayerViewController: UIViewController {
                                                       queue: .main) { [weak self] time in
             guard let self else { return }
             let elapsed = time.seconds.isFinite ? max(0, time.seconds) : 0
-            currentElapsed = elapsed
-            persistQueueState(position: elapsed, throttle: true)
+            currentElapsed = isEnded ? 0 : elapsed
+            persistQueueState(position: currentElapsed, throttle: true)
             let duration = effectiveDuration()
             progressLabel.text = "\(TimeInterval(elapsed).timeString()) / \(TimeInterval(duration).timeString())"
             lyricsView.update(time: elapsed)
@@ -617,6 +617,8 @@ final class MusicPlayerViewController: UIViewController {
                 playNext()
             } else {
                 isEnded = true
+                currentElapsed = 0
+                persistQueueState(position: 0)
                 statusLabel.text = "播放结束"
                 playPauseButton.title = "重新播放"
                 updateNowPlaying(elapsed: effectiveDuration(), rate: 0)
@@ -879,10 +881,12 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func persistQueueState(position: TimeInterval, throttle: Bool = false) {
+        // 播到结尾后退出应保存为 0，避免下次「继续播放」停在末尾
+        let savedPosition = isEnded ? 0 : position
         MusicQueueStore.save(items: queue,
                              currentIndex: currentIndex,
                              source: source,
-                             lastPosition: position,
+                             lastPosition: savedPosition,
                              throttle: throttle)
     }
 
