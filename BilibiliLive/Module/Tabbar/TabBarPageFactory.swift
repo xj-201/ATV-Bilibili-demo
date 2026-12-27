@@ -34,6 +34,10 @@ class TabBarPageVCFactory {
                 guard let resultVC else { return }
                 Self.presentMusicPlayer(queue: state.items, startIndex: state.currentIndex, from: resultVC)
             }
+            resultVC.onOpenMusicLibrary = { [weak resultVC] in
+                guard let resultVC else { return }
+                Self.presentMusicLibrary(from: resultVC)
+            }
             let searchVC = UISearchController(searchResultsController: resultVC)
             searchVC.searchResultsUpdater = resultVC
             searchVC.searchBar.placeholder = "搜索 B 站音乐"
@@ -86,6 +90,12 @@ class TabBarPageVCFactory {
         let playerVC = MusicPlayerViewController(queue: queue, startIndex: startIndex)
         playerVC.modalPresentationStyle = .fullScreen
         presenter.present(playerVC, animated: true)
+    }
+
+    private static func presentMusicLibrary(from presenter: UIViewController) {
+        let libraryVC = MusicLibraryViewController()
+        libraryVC.modalPresentationStyle = .fullScreen
+        presenter.present(libraryVC, animated: true)
     }
 
     private static func parseDuration(_ text: String?) -> TimeInterval? {

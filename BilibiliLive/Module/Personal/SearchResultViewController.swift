@@ -26,8 +26,10 @@ class SearchResultViewController: UIViewController {
     var videoOnlySearch = false
     var onSelectVideoList: (([SearchResult.Video], Int) -> Void)?
     var onResumeMusicQueue: ((MusicQueueState) -> Void)?
+    var onOpenMusicLibrary: (() -> Void)?
     var cancellable: Cancellable?
     private static let resumeSuggestionMarker = "BiliMusic.resumeQueue"
+    private static let musicLibrarySuggestionMarker = "BiliMusic.library"
     private let suggestDelayWork = DelayWork(delay: 1.0, noDelayForFirstTask: true)
     private var showHistorySuggest = false
     private let hotSuggestLimit = 6
@@ -310,6 +312,15 @@ extension SearchResultViewController: UISearchResultsUpdating {
     }
 
     func updateSearchResults(for searchController: UISearchController, selecting searchSuggestion: any UISearchSuggestion) {
+        if (searchSuggestion as? SuggestEntry)?.representedObject as? String == Self.musicLibrarySuggestionMarker {
+            searchController.searchBar.text = nil
+            searchController.searchSuggestions = []
+            showHistorySuggest = false
+            suggestDelayWork.cancel()
+            onOpenMusicLibrary?()
+            updateSearchResults(for: searchController)
+            return
+        }
         if (searchSuggestion as? SuggestEntry)?.representedObject as? String == Self.resumeSuggestionMarker {
             searchController.searchBar.text = nil
             searchController.searchSuggestions = []
@@ -346,6 +357,13 @@ private extension SearchResultViewController {
         buildHistorySuggestions() + hotSuggests
     }
 
+    private func makeMusicLibrarySuggestion() -> SuggestEntry? {
+        guard videoOnlySearch, onOpenMusicLibrary != nil else { return nil }
+        let entry = SuggestEntry(title: "音乐资料库", iconImage: UIImage(systemName: "music.note.list"))
+        entry.representedObject = Self.musicLibrarySuggestionMarker
+        return entry
+    }
+
     private func makeResumeSuggestion() -> SuggestEntry? {
         guard videoOnlySearch, onResumeMusicQueue != nil,
               let state = MusicQueueStore.load(),
@@ -359,6 +377,9 @@ private extension SearchResultViewController {
 
     func buildHistorySuggestions() -> [SuggestEntry] {
         var suggests = [SuggestEntry]()
+        if let library = makeMusicLibrarySuggestion() {
+            suggests.append(library)
+        }
         if let resume = makeResumeSuggestion() {
             suggests.append(resume)
         }
