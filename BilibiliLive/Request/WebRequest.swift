@@ -813,11 +813,12 @@ class FavListData: Codable, Hashable {
     }
 
     static func == (lhs: FavListData, rhs: FavListData) -> Bool {
-        return lhs.id == rhs.id
+        return lhs.id == rhs.id && lhs.type == rhs.type
     }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
+        hasher.combine(type)
     }
 
     init(title: String, id: Int, currentPage: Int = 1) {
