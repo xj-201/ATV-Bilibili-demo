@@ -2,7 +2,7 @@
 //  WebRequest+MusicLibrary.swift
 //  BilibiliLive
 //
-//  B 站音乐资料库只读接口：收藏夹、稍后再看、关注 UP、UP 投稿。
+//  B 站音乐资料库只读接口：收藏夹、合集、历史、关注 UP、UP 投稿。
 //  本文件不包含任何收藏/关注/稍后再看写操作。
 //
 
@@ -76,5 +76,54 @@ extension WebRequest {
                                                         "platform": "web",
                                                         "web_location": "1550101"])
         return resp.list.vlist
+    }
+
+    // MARK: - 历史
+
+    struct MusicHistoryCursorResp: Codable {
+        struct Cursor: Codable {
+            let max: Int?
+            let view_at: Int?
+            let business: String?
+        }
+
+        struct Item: Codable {
+            struct History: Codable {
+                let oid: Int?
+                let cid: Int?
+                let page: Int?
+                let bvid: String?
+                let business: String?
+            }
+
+            let title: String?
+            let cover: String?
+            let author_name: String?
+            let author_face: String?
+            let duration: Int?
+            let progress: Int?
+            let view_at: Int?
+            let history: History?
+        }
+
+        let cursor: Cursor?
+        let list: [Item]?
+    }
+
+    static func requestMusicHistoryCursor(max: Int,
+                                          viewAt: Int,
+                                          business: String,
+                                          pageSize: Int = 20) async throws -> MusicHistoryCursorResp
+    {
+        return try await request(url: "https://api.bilibili.com/x/web-interface/history/cursor",
+                                 parameters: ["max": max,
+                                              "view_at": viewAt,
+                                              "business": business,
+                                              "ps": pageSize])
+    }
+
+    /// 历史 cursor 接口失败时的一次性回退接口。
+    static func requestMusicHistoryFallback(pageSize: Int = 30) async throws -> [HistoryData] {
+        return try await request(url: "https://api.bilibili.com/x/v2/history", parameters: ["ps": pageSize])
     }
 }

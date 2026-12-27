@@ -1,0 +1,62 @@
+//
+//  MusicLibraryHistoryViewController.swift
+//  BilibiliLive
+//
+//  历史记录只读列表：cursor 分页，失败时回退到一次性历史接口并给出说明。
+//
+
+import UIKit
+
+final class MusicHistoryListViewController: MusicLibraryPlayableListViewController {
+    private var nextCursor: (max: Int, viewAt: Int, business: String)?
+    private var hasMore = true
+    private var didFallback = false
+
+    override var requiresLogin: Bool { true }
+    override var emptyMessage: String { "暂无历史记录" }
+
+    override func isLastPage(_ result: [MusicLibraryItem]) -> Bool {
+        return !hasMore || result.isEmpty
+    }
+
+    override func request(page: Int) async throws -> [MusicLibraryItem] {
+        if page == 1 {
+            nextCursor = nil
+            hasMore = true
+            didFallback = false
+            collectionVC.showHeader = false
+            collectionVC.headerText = ""
+        }
+        if didFallback {
+            return []
+        }
+        do {
+            let max = nextCursor?.max ?? 0
+            let viewAt = nextCursor?.viewAt ?? 0
+            let business = nextCursor?.business ?? "archive"
+            let resp = try await WebRequest.requestMusicHistoryCursor(max: max,
+                                                                       viewAt: viewAt,
+                                                                       business: business,
+                                                                       pageSize: collectionVC.pageSize)
+            let mapped = (resp.list ?? []).compactMap { MusicLibraryItem.from(historyItem: $0) }
+            if let cursor = resp.cursor, let nextMax = cursor.max, nextMax > 0 {
+                nextCursor = (nextMax, cursor.view_at ?? 0, cursor.business ?? business)
+                hasMore = true
+            } else {
+                nextCursor = nil
+                hasMore = false
+            }
+            return mapped
+        } catch {
+            guard page == 1 else { throw error }
+            Logger.warn("[music library] history cursor failed, fallback to one-shot history: \(error)")
+            let fallback = try await WebRequest.requestMusicHistoryFallback(pageSize: 30)
+            didFallback = true
+            hasMore = false
+            collectionVC.showHeader = true
+            collectionVC.headerText = "历史分页加载失败，已回退为一次性加载"
+            collectionVC.collectionView.collectionViewLayout.invalidateLayout()
+            return fallback.compactMap { MusicLibraryItem.from(historyData: $0) }
+        }
+    }
+}

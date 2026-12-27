@@ -35,6 +35,7 @@ final class MusicPlayerViewController: UIViewController {
     private var triedQualities = Set<MusicAudioQuality>()
     private var activeQuality: MusicAudioQuality = Settings.musicAudioQuality
     private var currentPages: [VideoPage] = []
+    private var currentUgcSeason: VideoDetail.Info.UgcSeason?
     private var activeTrack: MusicTrack?
     private var currentDuration: TimeInterval = 0
     private var currentElapsed: TimeInterval = 0
@@ -54,6 +55,7 @@ final class MusicPlayerViewController: UIViewController {
     private let nextButton = BLCustomTextButton()
     private let qualityButton = BLCustomTextButton()
     private let pageButton = BLCustomTextButton()
+    private let seasonButton = BLCustomTextButton()
     private let secondaryStack = UIStackView()
 
     init(queue: [MusicQueueItem], startIndex: Int = 0) {
@@ -186,11 +188,19 @@ final class MusicPlayerViewController: UIViewController {
             self?.showPagePicker()
         }
 
+        seasonButton.title = "合集"
+        seasonButton.titleFont = .systemFont(ofSize: 21, weight: .medium)
+        seasonButton.onPrimaryAction = { [weak self] _ in
+            self?.showUgcSeason()
+        }
+        seasonButton.isHidden = true
+
         secondaryStack.axis = .horizontal
-        secondaryStack.spacing = 12
+        secondaryStack.spacing = 10
         secondaryStack.alignment = .center
         secondaryStack.addArrangedSubview(qualityButton)
         secondaryStack.addArrangedSubview(pageButton)
+        secondaryStack.addArrangedSubview(seasonButton)
 
         view.addSubview(backgroundImageView)
         view.addSubview(blurView)
@@ -267,6 +277,10 @@ final class MusicPlayerViewController: UIViewController {
             make.width.equalTo(160)
             make.height.equalTo(52)
         }
+        seasonButton.snp.makeConstraints { make in
+            make.width.equalTo(110)
+            make.height.equalTo(52)
+        }
         secondaryStack.snp.makeConstraints { make in
             make.top.equalTo(playPauseButton.snp.bottom).offset(12)
             make.centerX.equalToSuperview()
@@ -312,6 +326,7 @@ final class MusicPlayerViewController: UIViewController {
             let pageNumber = currentItem.page ?? 1
             pageButton.title = "分P \(pageNumber)/\(currentPages.count)"
         }
+        seasonButton.isHidden = !hasUgcSeason
 
         let center = MPRemoteCommandCenter.shared()
         center.previousTrackCommand.isEnabled = canGoPrevious
@@ -350,6 +365,7 @@ final class MusicPlayerViewController: UIViewController {
         loadFailed = false
         isLoadingTrack = true
         currentPages = []
+        currentUgcSeason = nil
         let requested = quality ?? Settings.musicAudioQuality
         activeQuality = requested
         triedQualities.insert(requested)
@@ -400,6 +416,7 @@ final class MusicPlayerViewController: UIViewController {
             let ownerName = detail.View.owner.name
             let coverURL = detail.View.pic
             let duration = TimeInterval(detail.View.duration)
+            currentUgcSeason = detail.View.ugc_season
 
             queue[currentIndex].cid = cid
             queue[currentIndex].page = selectedPage?.page ?? item.page ?? 1
@@ -729,6 +746,18 @@ final class MusicPlayerViewController: UIViewController {
         }
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         present(alert, animated: true)
+    }
+
+    private var hasUgcSeason: Bool {
+        guard let currentUgcSeason else { return false }
+        return !currentUgcSeason.sections.flatMap { $0.episodes }.isEmpty
+    }
+
+    private func showUgcSeason() {
+        guard let season = currentUgcSeason, hasUgcSeason else { return }
+        let vc = MusicSeasonContentViewController(ugcSeason: season, ownerName: currentItem.artist)
+        vc.modalPresentationStyle = .fullScreen
+        present(vc, animated: true)
     }
 
     private func switchToPage(_ page: VideoPage) {

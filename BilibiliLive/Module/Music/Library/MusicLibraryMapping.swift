@@ -71,4 +71,39 @@ extension MusicLibraryItem {
                                 playCount: data.play,
                                 danmakuCount: data.danmaku)
     }
+
+    static func from(historyItem item: WebRequest.MusicHistoryCursorResp.Item) -> MusicLibraryItem? {
+        guard let history = item.history,
+              let aid = history.oid, aid > 0,
+              history.business == nil || history.business == "archive"
+        else { return nil }
+        return MusicLibraryItem(aid: aid,
+                                cid: history.cid,
+                                page: history.page,
+                                title: item.title ?? "未知视频",
+                                ownerName: item.author_name ?? "",
+                                pic: musicLibraryURL(item.cover),
+                                avatar: musicLibraryURL(item.author_face),
+                                date: DateFormatter.relativeTimeStringFor(timestamp: item.view_at),
+                                duration: item.duration.map { TimeInterval($0) },
+                                playCount: nil,
+                                danmakuCount: nil,
+                                badgeText: musicLibraryProgressBadge(progress: item.progress, duration: item.duration))
+    }
+
+    static func from(historyData data: HistoryData) -> MusicLibraryItem? {
+        guard data.aid > 0 else { return nil }
+        return MusicLibraryItem(aid: data.aid,
+                                cid: data.cid,
+                                page: nil,
+                                title: data.title,
+                                ownerName: data.owner.name,
+                                pic: data.pic,
+                                avatar: musicLibraryURL(data.owner.face),
+                                date: DateFormatter.relativeTimeStringFor(timestamp: data.view_at),
+                                duration: TimeInterval(data.duration),
+                                playCount: data.stat?.view,
+                                danmakuCount: data.stat?.danmaku,
+                                badgeText: musicLibraryProgressBadge(progress: data.progress, duration: data.duration))
+    }
 }
