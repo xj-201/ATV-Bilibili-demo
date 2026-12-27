@@ -25,7 +25,9 @@ enum PlayerMediaFactory {
                         maxQuality: Int? = nil,
                         streamIndex: Int? = nil,
                         preferredHost: String? = nil,
-                        transportMode: MediaTransportMode = .direct) async throws -> PreparedPlayerMedia
+                        transportMode: MediaTransportMode = .direct,
+                        audioOnly: Bool = false,
+                        audioQuality: MusicAudioQuality = .auto) async throws -> PreparedPlayerMedia
     {
         let playURL = URL(string: BilibiliVideoResourceLoaderDelegate.URLs.play)!
         let headers: [String: String] = [
@@ -35,12 +37,14 @@ enum PlayerMediaFactory {
         let asset = AVURLAsset(url: playURL, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let delegate = BilibiliVideoResourceLoaderDelegate()
         delegate.setBilibili(info: urlInfo,
-                             subtitles: playerInfo?.subtitle?.subtitles ?? [],
+                             subtitles: audioOnly ? [] : (playerInfo?.subtitle?.subtitles ?? []),
                              aid: aid,
                              maxQuality: maxQuality,
                              streamIndex: streamIndex,
                              preferredHost: preferredHost,
-                             transportMode: transportMode)
+                             transportMode: transportMode,
+                             audioOnly: audioOnly,
+                             audioQuality: audioQuality)
         asset.resourceLoader.setDelegate(delegate, queue: DispatchQueue(label: "loader.\(aid).\(UUID().uuidString)"))
         try Task.checkCancellation()
         let playable = try await asset.load(.isPlayable)

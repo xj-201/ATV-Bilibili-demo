@@ -9,6 +9,7 @@ import UIKit
 enum TabBarPage: String, CaseIterable, Codable {
     case live
     case feed
+    case music
     case hot
     case ranking
     case follows
@@ -28,6 +29,8 @@ enum TabBarPage: String, CaseIterable, Codable {
             return "直播"
         case .feed:
             return "推荐"
+        case .music:
+            return "音乐"
         case .tvRecommend:
             return "TV推荐"
         case .hot:
@@ -61,7 +64,7 @@ enum TabBarPage: String, CaseIterable, Codable {
 
     var requirePresentInPersonalPage: Bool {
         switch self {
-        case .favorite, .search, .followBangumi, .tvRecommend:
+        case .favorite, .search, .music, .followBangumi, .tvRecommend:
             return true
         default:
             return false
@@ -69,7 +72,7 @@ enum TabBarPage: String, CaseIterable, Codable {
     }
 
     static var defaultTabBarPages: [TabBarPage] {
-        [.live, .feed, .hot, .ranking, .follows, .favorite, .personal, .search]
+        [.live, .feed, .music, .hot, .follows, .favorite, .personal, .search]
     }
 
     static var allConfigurablePages: [TabBarPage] {

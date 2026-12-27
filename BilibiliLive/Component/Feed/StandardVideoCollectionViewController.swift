@@ -91,6 +91,7 @@ class StandardVideoCollectionViewController<T: PlayableData>: UIViewController, 
             collectionVC.displayDatas = []
             collectionVC.appendData(displayData: res)
         } catch let err {
+            collectionVC.resetLoading()
             let alert = UIAlertController(title: "Error", message: "\(err)", preferredStyle: .alert)
             alert.addAction(.init(title: "Ok", style: .cancel))
             present(alert, animated: true)
@@ -100,13 +101,17 @@ class StandardVideoCollectionViewController<T: PlayableData>: UIViewController, 
     // MARK: - Private
 
     private func loadMore() {
-        guard supportPullToLoad() else { return }
+        guard supportPullToLoad() else {
+            collectionVC.resetLoading()
+            return
+        }
         Task {
             do {
-                if let res = (try? await request(page: page + 1)) {
-                    collectionVC.appendData(displayData: res)
-                    page = page + 1
-                }
+                let res = try await request(page: page + 1)
+                collectionVC.appendData(displayData: res)
+                page = page + 1
+            } catch {
+                collectionVC.resetLoading()
             }
         }
     }

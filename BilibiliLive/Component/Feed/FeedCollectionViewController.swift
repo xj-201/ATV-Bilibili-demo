@@ -97,6 +97,8 @@ class FeedCollectionViewController: UIViewController {
     var loadMore: (() -> Void)?
     var finished = false
     var pageSize = 20
+    /// 数据不足一页时是否由 Feed 自动触发 loadMore；音乐资料库由列表基类统一控制分页。
+    var autoLoadMoreWhenFewItems = true
     var showHeader: Bool = false
     var headerText = ""
     var customHeaderConfig: FeedHeaderConfig?
@@ -105,6 +107,7 @@ class FeedCollectionViewController: UIViewController {
         set {
             _displayData = newValue.map { AnyDispplayData(data: $0) }.uniqued()
             finished = false
+            isLoading = false
         }
         get {
             _displayData.map { $0.data }
@@ -135,18 +138,28 @@ class FeedCollectionViewController: UIViewController {
         vc.setContentScrollView(collectionView)
     }
 
-    func appendData(displayData: [any DisplayData]) {
+    /// rawCount 为接口返回的原始条数，用于在映射过滤后仍按原始分页判断是否到底。
+    func appendData(displayData: [any DisplayData], rawCount: Int? = nil) {
         isLoading = false
-        _displayData.append(contentsOf: displayData.map { AnyDispplayData(data: $0) }.filter({ !_displayData.contains($0) }))
-        if displayData.count < pageSize - 5 || displayData.count == 0 {
+        let newItems = displayData.map { AnyDispplayData(data: $0) }
+            .filter { !_displayData.contains($0) }
+            .uniqued()
+        _displayData.append(contentsOf: newItems)
+        let responseCount = rawCount ?? displayData.count
+        if responseCount < pageSize - 5 || responseCount == 0 {
             finished = true
             return
         }
 
-        if _displayData.count < 12 {
+        if autoLoadMoreWhenFewItems, !finished, _displayData.count < 12 {
             isLoading = true
             loadMore?()
         }
+    }
+
+    /// 取消或失败时复位加载态，避免 willDisplay 因 isLoading 永久为真而无法继续翻页。
+    func resetLoading() {
+        isLoading = false
     }
 
     override func viewDidLoad() {

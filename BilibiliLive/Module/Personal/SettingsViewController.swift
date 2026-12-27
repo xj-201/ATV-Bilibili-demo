@@ -197,6 +197,17 @@ class SettingsViewController: UIViewController {
                 Toggle(title: "仅在HDR视频匹配视频内容", setting: Settings.contentMatchOnlyInHDR, onChange: Settings.contentMatchOnlyInHDR.toggle())
             }
 
+            SectionModel(title: "音乐") {
+                Actions(title: "音乐音质", message: "播放失败会自动降级到 AAC",
+                        current: Settings.musicAudioQuality.title,
+                        options: MusicAudioQuality.allCases,
+                        optionString: MusicAudioQuality.allCases.map { $0.title })
+                {
+                    Settings.musicAudioQuality = $0
+                }
+                Toggle(title: "显示歌词", setting: Settings.musicShowLyrics, onChange: Settings.musicShowLyrics.toggle())
+            }
+
             SectionModel(title: "进度控制") {
                 Toggle(title: "从上次退出的位置继续播放", setting: Settings.continuePlay, onChange: Settings.continuePlay.toggle())
                 Toggle(title: "自动跳过片头片尾", setting: Settings.autoSkip, onChange: Settings.autoSkip.toggle())

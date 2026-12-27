@@ -504,6 +504,20 @@ extension WebRequest {
                                               "otype": "json"])
     }
 
+    /// 音乐模式专用取流：DASH + 杜比/Hi-Res 音轨（fnval=4048），保留原有视频取流逻辑不变
+    static func requestMusicPlayUrl(aid: Int, cid: Int) async throws -> VideoPlayURLInfo {
+        return try await request(url: EndPoint.playUrl,
+                                 parameters: ["avid": aid,
+                                              "cid": cid,
+                                              "qn": 127,
+                                              "type": "",
+                                              "fnver": 0,
+                                              "fnval": 4048,
+                                              "fourk": 1,
+                                              "try_look": 1,
+                                              "otype": "json"])
+    }
+
     static func requestPcgPlayUrl(aid: Int, cid: Int, options: PlayURLRequestOptions = .regular) async throws -> VideoPlayURLInfo {
         var parameters: [String: Any] = ["avid": aid,
                                          "cid": cid,
@@ -792,16 +806,19 @@ class FavListData: Codable, Hashable {
     var loading = false
     // 收藏夹是否为用户自己创建
     var createBySelf = false
+    // 收藏内容类型：11 为普通收藏夹，21 为合集
+    var type: Int? = nil
     enum CodingKeys: String, CodingKey {
-        case title, id, mid
+        case title, id, mid, type
     }
 
     static func == (lhs: FavListData, rhs: FavListData) -> Bool {
-        return lhs.id == rhs.id
+        return lhs.id == rhs.id && lhs.type == rhs.type
     }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
+        hasher.combine(type)
     }
 
     init(title: String, id: Int, currentPage: Int = 1) {

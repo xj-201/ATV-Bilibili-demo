@@ -23,7 +23,15 @@ class SearchResultViewController: UIViewController {
     }
 
     @Published var searchText: String = ""
+    var videoOnlySearch = false
+    var onSelectVideoList: (([SearchResult.Video], Int) -> Void)?
+    var onResumeMusicQueue: ((MusicQueueState) -> Void)?
+    var onOpenMusicLibrary: (() -> Void)?
+    var onOpenMusicLink: ((MusicLinkResolver.Resolution) -> Void)?
     var cancellable: Cancellable?
+    private static let resumeSuggestionMarker = "BiliMusic.resumeQueue"
+    private static let musicLibrarySuggestionMarker = "BiliMusic.library"
+    private weak var activeSearchController: UISearchController?
     private let suggestDelayWork = DelayWork(delay: 1.0, noDelayForFirstTask: true)
     private var showHistorySuggest = false
     private let hotSuggestLimit = 6
@@ -55,6 +63,25 @@ class SearchResultViewController: UIViewController {
 
     @MainActor
     private func performSearch(key: String) async {
+        if videoOnlySearch {
+            if MusicLinkResolver.looksLikeLink(key) {
+                currentSnapshot.deleteAllItems()
+                dataSource.apply(currentSnapshot, animatingDifferences: false, completion: nil)
+                guard let resolution = await MusicLinkResolver.resolve(key) else {
+                    guard key == searchText else { return }
+                    showLinkResolveFailureAlert()
+                    return
+                }
+                guard key == searchText else { return }
+                clearSearchForResolvedLink()
+                onOpenMusicLink?(resolution)
+                return
+            }
+            let searchResult = try? await WebRequest.requestSearchResult(key: key)
+            updateSnapshot(searchResult: searchResult, liveResult: nil)
+            return
+        }
+
         // 使用 async let 并行请求
         async let searchResultTask = WebRequest.requestSearchResult(key: key)
         async let liveResultTask = WebRequest.requestSearchLiveResult(key: key)
@@ -81,14 +108,17 @@ class SearchResultViewController: UIViewController {
                     currentSnapshot.appendSections([list])
                     currentSnapshot.appendItems(data.map { .video($0) }, toSection: list)
                 case let .bangumi(data):
+                    guard !videoOnlySearch else { continue }
                     let list = SearchList(title: "番剧", height: defaultHeight, scrollingBehavior: .continuous)
                     currentSnapshot.appendSections([list])
                     currentSnapshot.appendItems(data.map { .bangumi($0) }, toSection: list)
                 case let .movie(data):
+                    guard !videoOnlySearch else { continue }
                     let list = SearchList(title: "影视", height: defaultHeight, scrollingBehavior: .none)
                     currentSnapshot.appendSections([list])
                     currentSnapshot.appendItems(data.map { .bangumi($0) }, toSection: list)
                 case let .user(data):
+                    guard !videoOnlySearch else { continue }
                     let list = SearchList(title: "用户", height: .estimated(140), scrollingBehavior: .continuous)
                     currentSnapshot.appendSections([list])
                     currentSnapshot.appendItems(data.map { .user($0) }, toSection: list)
@@ -99,7 +129,7 @@ class SearchResultViewController: UIViewController {
         }
 
         // 添加直播搜索结果
-        if let liveResult, let liveRooms = liveResult.result.live_room, !liveRooms.isEmpty {
+        if !videoOnlySearch, let liveResult, let liveRooms = liveResult.result.live_room, !liveRooms.isEmpty {
             let list = SearchList(title: "直播", height: defaultHeight, scrollingBehavior: .continuous)
             currentSnapshot.appendSections([list])
             currentSnapshot.appendItems(liveRooms.map { .liveRoom($0) }, toSection: list)
@@ -207,6 +237,16 @@ extension SearchResultViewController: UICollectionViewDelegate {
         guard let data = dataSource.itemIdentifier(for: indexPath) else { return }
         switch data {
         case let .video(data):
+            if let onSelectVideoList {
+                let videos = currentSnapshot.itemIdentifiers.compactMap { item -> SearchResult.Video? in
+                    guard case let .video(video) = item else { return nil }
+                    return video
+                }
+                if let index = videos.firstIndex(where: { $0.aid == data.aid && $0.title == data.title }) {
+                    onSelectVideoList(videos, index)
+                    return
+                }
+            }
             let detailVC = VideoDetailViewController.create(aid: data.aid, cid: 0)
             detailVC.present(from: self)
         case let .bangumi(data):
@@ -242,13 +282,14 @@ extension SearchResultViewController: UICollectionViewDelegate {
     func collectionView(_ collectionView: UICollectionView, didUpdateFocusIn context: UICollectionViewFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         // 从搜索框进入结果查看时，认为本搜索词是用户想要的，保存搜索历史
         if context.previouslyFocusedIndexPath == nil && context.nextFocusedIndexPath != nil {
-            Settings.addHistory(searchText)
+            recordSearchHistory(searchText)
         }
     }
 }
 
 extension SearchResultViewController: UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) {
+        activeSearchController = searchController
         guard searchController.searchBar.text != "清空历史" else { return }
         if let text = searchController.searchBar.text {
             searchText = text
@@ -287,6 +328,26 @@ extension SearchResultViewController: UISearchResultsUpdating {
     }
 
     func updateSearchResults(for searchController: UISearchController, selecting searchSuggestion: any UISearchSuggestion) {
+        if (searchSuggestion as? SuggestEntry)?.representedObject as? String == Self.musicLibrarySuggestionMarker {
+            searchController.searchBar.text = nil
+            searchController.searchSuggestions = []
+            showHistorySuggest = false
+            suggestDelayWork.cancel()
+            onOpenMusicLibrary?()
+            updateSearchResults(for: searchController)
+            return
+        }
+        if (searchSuggestion as? SuggestEntry)?.representedObject as? String == Self.resumeSuggestionMarker {
+            searchController.searchBar.text = nil
+            searchController.searchSuggestions = []
+            showHistorySuggest = false
+            suggestDelayWork.cancel()
+            if let state = MusicQueueStore.load() {
+                onResumeMusicQueue?(state)
+            }
+            updateSearchResults(for: searchController)
+            return
+        }
         // 选中建议词后添加搜索历史
         if searchSuggestion.localizedDescription == "清空历史" {
             Settings.clearHistory()
@@ -295,7 +356,7 @@ extension SearchResultViewController: UISearchResultsUpdating {
             showHistorySuggest = false
             updateSearchResults(for: searchController)
         } else if let text = searchController.searchBar.text {
-            Settings.addHistory(text)
+            recordSearchHistory(text)
         }
     }
 }
@@ -312,11 +373,69 @@ private extension SearchResultViewController {
         buildHistorySuggestions() + hotSuggests
     }
 
-    func buildHistorySuggestions() -> [SuggestEntry] {
-        var suggests = Settings.searchHistories.map {
-            SuggestEntry(title: $0, iconImage: UIImage(systemName: "clock"))
+    @MainActor
+    private func clearSearchForResolvedLink() {
+        suggestDelayWork.cancel()
+        activeSearchController?.searchBar.text = nil
+        activeSearchController?.searchSuggestions = []
+        searchText = ""
+        showHistorySuggest = false
+        if let searchController = activeSearchController {
+            updateSearchResults(for: searchController)
         }
-        if !suggests.isEmpty {
+    }
+
+    private func recordSearchHistory(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        // 音乐搜索直达链接不写入搜索历史
+        if videoOnlySearch, MusicLinkResolver.looksLikeLink(trimmed) { return }
+        Settings.addHistory(trimmed)
+    }
+
+    @MainActor
+    private func showLinkResolveFailureAlert() {
+        let alert = UIAlertController(title: "无法识别链接",
+                                      message: "请粘贴完整的 B 站视频链接（例如 https://www.bilibili.com/video/BV... 或 https://b23.tv/...）",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func makeMusicLibrarySuggestion() -> SuggestEntry? {
+        guard videoOnlySearch, onOpenMusicLibrary != nil else { return nil }
+        let entry = SuggestEntry(title: "音乐资料库", iconImage: UIImage(systemName: "music.note.list"))
+        entry.representedObject = Self.musicLibrarySuggestionMarker
+        return entry
+    }
+
+    private func makeResumeSuggestion() -> SuggestEntry? {
+        guard videoOnlySearch, onResumeMusicQueue != nil,
+              let state = MusicQueueStore.load(),
+              state.items.indices.contains(state.currentIndex)
+        else { return nil }
+        var title = "继续播放：\(state.items[state.currentIndex].displayTitle)"
+        if let sourceName = state.source?.displayKindName {
+            title += " · 来自\(sourceName)"
+        }
+        let entry = SuggestEntry(title: title, iconImage: UIImage(systemName: "play.circle"))
+        entry.representedObject = Self.resumeSuggestionMarker
+        return entry
+    }
+
+    func buildHistorySuggestions() -> [SuggestEntry] {
+        var suggests = [SuggestEntry]()
+        if let library = makeMusicLibrarySuggestion() {
+            suggests.append(library)
+        }
+        if let resume = makeResumeSuggestion() {
+            suggests.append(resume)
+        }
+        let histories = Settings.searchHistories
+        suggests.append(contentsOf: histories.map {
+            SuggestEntry(title: $0, iconImage: UIImage(systemName: "clock"))
+        })
+        if !histories.isEmpty {
             suggests.append(SuggestEntry(title: "清空历史", iconImage: UIImage(systemName: "trash")))
         }
         return suggests
