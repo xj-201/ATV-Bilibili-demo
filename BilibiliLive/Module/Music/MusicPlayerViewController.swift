@@ -663,6 +663,7 @@ final class MusicPlayerViewController: UIViewController {
         guard let player else { return }
         if isEnded {
             isEnded = false
+            currentElapsed = 0
             player.seek(to: .zero)
         }
         player.play()

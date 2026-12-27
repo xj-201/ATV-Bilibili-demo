@@ -29,8 +29,10 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
             sourceCursorValue = nil
             hasMore = true
             didFallback = false
-            collectionVC.showHeader = false
-            collectionVC.headerText = ""
+            await MainActor.run {
+                collectionVC.showHeader = false
+                collectionVC.headerText = ""
+            }
         }
         if didFallback {
             return []
@@ -42,7 +44,7 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
             let resp = try await WebRequest.requestMusicHistoryCursor(max: max,
                                                                        viewAt: viewAt,
                                                                        business: business,
-                                                                       pageSize: collectionVC.pageSize)
+                                                                       pageSize: 20)
             let mapped = (resp.list ?? []).compactMap { MusicLibraryItem.from(historyItem: $0) }
             if let cursor = resp.cursor, let nextMax = cursor.max, nextMax > 0 {
                 let nextViewAt = cursor.view_at ?? 0
@@ -63,9 +65,11 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
             didFallback = true
             hasMore = false
             sourceCursorValue = nil
-            collectionVC.showHeader = true
-            collectionVC.headerText = "历史分页加载失败，已回退为一次性加载"
-            collectionVC.collectionView.collectionViewLayout.invalidateLayout()
+            await MainActor.run {
+                collectionVC.showHeader = true
+                collectionVC.headerText = "历史分页加载失败，已回退为一次性加载"
+                collectionVC.collectionView.collectionViewLayout.invalidateLayout()
+            }
             return fallback.compactMap { MusicLibraryItem.from(historyData: $0) }
         }
     }

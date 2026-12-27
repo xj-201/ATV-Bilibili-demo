@@ -54,7 +54,7 @@ struct MusicQueueItem: Codable, Hashable {
 
 /// 播放队列来源上下文（资料库列表/搜索/直达链接等）。
 struct MusicQueueSource: Codable, Hashable {
-    enum Kind: String, Codable {
+    enum Kind: String, Codable, Equatable {
         case favorite
         case toView
         case upSubmissions

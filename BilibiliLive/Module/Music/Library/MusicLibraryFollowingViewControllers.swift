@@ -24,7 +24,7 @@ final class MusicFollowingListViewController: MusicLibraryListViewController<Mus
     override var emptyMessage: String { "暂无关注的 UP 主" }
 
     override func request(page: Int) async throws -> [MusicLibraryUPItem] {
-        let users = try await WebRequest.requestMusicFollowings(page: page, pageSize: collectionVC.pageSize)
+        let users = try await WebRequest.requestMusicFollowings(page: page, pageSize: 20)
         return users.map {
             MusicLibraryUPItem(mid: $0.mid, uname: $0.uname, face: $0.face, sign: $0.sign)
         }
@@ -58,7 +58,7 @@ final class MusicUPSubmissionsViewController: MusicLibraryPlayableListViewContro
     override var sourceTitle: String? { upName }
 
     override func request(page: Int) async throws -> [MusicLibraryItem] {
-        let list = try await WebRequest.requestMusicUpSubmissions(mid: mid, page: page, pageSize: collectionVC.pageSize)
+        let list = try await WebRequest.requestMusicUpSubmissions(mid: mid, page: page, pageSize: 20)
         return list.compactMap { MusicLibraryItem.from(upSubmission: $0) }
     }
 }

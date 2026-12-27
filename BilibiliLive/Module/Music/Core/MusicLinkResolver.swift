@@ -27,15 +27,11 @@ enum MusicLinkResolver {
         {
             return true
         }
-        if input.hasPrefix("BV"), input.dropFirst(2).allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
+        if input.range(of: "^BV[0-9A-Za-z]*$", options: .regularExpression) != nil {
             return true
         }
-        let lower = input.lowercased()
-        if lower.hasPrefix("av") {
-            let digits = lower.dropFirst(2)
-            if !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) {
-                return true
-            }
+        if input.range(of: "^[aA][vV][0-9]+$", options: .regularExpression) != nil {
+            return true
         }
         if input.hasPrefix("http://") || input.hasPrefix("https://") {
             return true
@@ -103,9 +99,9 @@ enum MusicLinkResolver {
     }
 
     private static func parseBV(_ input: String) -> Resolution? {
-        guard input.count == 12, input.hasPrefix("BV") else { return nil }
-        let suffix = input.dropFirst(2)
-        guard suffix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+        guard input.count == 12,
+              input.range(of: "^BV[0-9A-Za-z]{10}$", options: .regularExpression) != nil
+        else { return nil }
         let aidValue = BvidConvertor.bv2av(bvid: input)
         guard aidValue > 0, aidValue <= UInt64(Int.max) else { return nil }
         // 通过反向转换校验字符集与大小写，避免非法 BV 被解析为错误 aid
@@ -114,13 +110,9 @@ enum MusicLinkResolver {
     }
 
     private static func parseAV(_ input: String) -> Resolution? {
-        let lower = input.lowercased()
-        guard lower.hasPrefix("av") else { return nil }
-        let digits = lower.dropFirst(2)
-        guard !digits.isEmpty,
-              digits.allSatisfy({ $0.isASCII && $0.isNumber }),
-              let aid = Int(digits), aid > 0
-        else { return nil }
+        guard input.range(of: "^[aA][vV][0-9]+$", options: .regularExpression) != nil else { return nil }
+        let digits = input.dropFirst(2)
+        guard let aid = Int(digits), aid > 0 else { return nil }
         return Resolution(aid: aid, bvid: BvidConvertor.av2bv(avid: UInt64(aid)), page: nil)
     }
 
