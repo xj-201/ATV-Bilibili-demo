@@ -139,6 +139,11 @@ enum MusicLinkResolver {
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         request.timeoutInterval = 10
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue(Keys.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(Keys.referer, forHTTPHeaderField: "Referer")
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                         forHTTPHeaderField: "Accept")
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
             return response.url
