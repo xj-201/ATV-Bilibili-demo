@@ -391,7 +391,10 @@ private extension SearchResultViewController {
               let state = MusicQueueStore.load(),
               state.items.indices.contains(state.currentIndex)
         else { return nil }
-        let title = "继续播放：\(state.items[state.currentIndex].displayTitle)"
+        var title = "继续播放：\(state.items[state.currentIndex].displayTitle)"
+        if let sourceName = state.source?.displayKindName {
+            title += " · 来自\(sourceName)"
+        }
         let entry = SuggestEntry(title: title, iconImage: UIImage(systemName: "play.circle"))
         entry.representedObject = Self.resumeSuggestionMarker
         return entry

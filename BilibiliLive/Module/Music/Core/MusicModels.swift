@@ -88,6 +88,21 @@ struct MusicQueueSource: Codable, Hashable {
     var kindValue: Kind {
         return Kind(rawValue: kind) ?? .unknown
     }
+
+    /// 用于「继续播放」建议项等 UI 展示的来源名称。
+    var displayKindName: String? {
+        switch kindValue {
+        case .favorite: return "收藏夹"
+        case .toView: return "稍后再看"
+        case .upSubmissions: return "UP 投稿"
+        case .history: return "历史记录"
+        case .collectedSeason: return "收藏合集"
+        case .ugcSeason: return "合集"
+        case .search: return "搜索"
+        case .link: return "直达链接"
+        case .unknown: return nil
+        }
+    }
 }
 
 struct MusicQueueState: Codable {
