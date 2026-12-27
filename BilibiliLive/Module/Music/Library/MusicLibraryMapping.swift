@@ -66,10 +66,10 @@ extension MusicLibraryItem {
                                 ownerName: data.author ?? "",
                                 pic: data.pic,
                                 avatar: nil,
-                                date: DateFormatter.stringFor(timestamp: data.ctime),
+                                date: DateFormatter.stringFor(timestamp: data.resolvedCtime),
                                 duration: parseDuration(data.length),
                                 playCount: data.play,
-                                danmakuCount: data.danmaku)
+                                danmakuCount: data.resolvedDanmaku)
     }
 
     static func from(historyItem item: WebRequest.MusicHistoryCursorResp.Item) -> MusicLibraryItem? {

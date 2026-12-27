@@ -56,9 +56,21 @@ extension WebRequest {
         let pic: URL?
         let length: String?
         let play: Int?
+        /// x/space/wbi/arc/search 的 vlist 常用字段为 video_review / created；
+        /// 兼容部分接口返回的 danmaku / ctime。
+        let video_review: Int?
         let danmaku: Int?
         let bvid: String?
+        let created: Int?
         let ctime: Int?
+
+        var resolvedDanmaku: Int? {
+            return video_review ?? danmaku
+        }
+
+        var resolvedCtime: Int? {
+            return created ?? ctime
+        }
     }
 
     static func requestMusicUpSubmissions(mid: Int, page: Int, pageSize: Int = 20) async throws -> [MusicUpSubmission] {
