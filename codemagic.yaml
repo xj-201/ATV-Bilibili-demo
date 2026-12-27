@@ -19,4 +19,4 @@ workflows:
           xcodebuild -version
           fastlane build_unsign_ipa
     artifacts:
-      - BilibiliAtvDemo.ipa
+      - BilbiliAtvDemo.ipa
