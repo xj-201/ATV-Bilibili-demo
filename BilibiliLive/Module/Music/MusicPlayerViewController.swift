@@ -33,6 +33,8 @@ final class MusicPlayerViewController: UIViewController {
     private var loadFailed = false
     private var isRecovering = false
     private var isStoppingForExit = false
+    private var isPresentingUgcSeason = false
+    private var suppressAutoPlay = false
     private var recoveryAttempts = 0
     private var triedQualities = Set<MusicAudioQuality>()
     private var activeQuality: MusicAudioQuality = Settings.musicAudioQuality
@@ -115,6 +117,14 @@ final class MusicPlayerViewController: UIViewController {
         lyricsTask?.cancel()
         removeAllObservers()
         releasePlaybackResources()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if isPresentingUgcSeason {
+            // 合集列表已关闭：解除模态覆盖标记；若未选集则保持暂停，由用户手动恢复
+            isPresentingUgcSeason = false
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -508,6 +518,16 @@ final class MusicPlayerViewController: UIViewController {
             }
             if loadFailed || playerItem.status == .failed { return }
 
+            if suppressAutoPlay || isPresentingUgcSeason {
+                // 合集模态覆盖或用户未选集返回时，加载完成也不自动起播
+                player.pause()
+                statusLabel.text = pausedStatusText()
+                playPauseButton.title = "播放"
+                updateNowPlaying(elapsed: preservePosition ?? 0, rate: 0)
+                updateQueueControls()
+                return
+            }
+
             statusLabel.text = playingStatusText()
             playPauseButton.title = "暂停"
 
@@ -643,11 +663,17 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func togglePlayPause() {
+        guard !isPresentingUgcSeason else { return }
         if loadFailed {
+            suppressAutoPlay = false
             startLoading(preservePosition: currentElapsed)
             return
         }
-        guard let player else { return }
+        guard let player else {
+            // 加载中用户手动播放：解除抑制，加载完成后自动起播
+            suppressAutoPlay = false
+            return
+        }
         if isEnded {
             isEnded = false
             player.seek(to: .zero)
@@ -660,6 +686,8 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func performPlay() {
+        guard !isPresentingUgcSeason else { return }
+        suppressAutoPlay = false
         if loadFailed {
             startLoading(preservePosition: currentElapsed)
             return
@@ -686,7 +714,8 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func playNext() {
-        guard canGoNext else { return }
+        guard canGoNext, !isPresentingUgcSeason else { return }
+        suppressAutoPlay = false
         persistQueueState(position: currentElapsed)
         currentIndex += 1
         persistQueueState(position: 0)
@@ -694,7 +723,8 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func playPrevious() {
-        guard canGoPrevious else { return }
+        guard canGoPrevious, !isPresentingUgcSeason else { return }
+        suppressAutoPlay = false
         persistQueueState(position: currentElapsed)
         currentIndex -= 1
         persistQueueState(position: 0)
@@ -727,6 +757,7 @@ final class MusicPlayerViewController: UIViewController {
         let alert = UIAlertController(title: "音乐加载失败", message: error.localizedDescription, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in
             guard let self else { return }
+            self.suppressAutoPlay = false
             self.startLoading(preservePosition: self.currentElapsed)
         })
         alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
@@ -751,6 +782,7 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func selectionChanged(quality: MusicAudioQuality) {
+        suppressAutoPlay = false
         let position = currentElapsed
         recoveryAttempts = 0
         triedQualities.removeAll()
@@ -779,11 +811,11 @@ final class MusicPlayerViewController: UIViewController {
     }
 
     private func showUgcSeason() {
-        guard let season = currentUgcSeason, hasUgcSeason else { return }
-        // 打开合集列表时暂停当前播放，避免模态覆盖期间继续出声
-        if (player?.rate ?? 0) > 0 {
-            performPause()
-        }
+        guard let season = currentUgcSeason, hasUgcSeason, presentedViewController == nil else { return }
+        // 无条件进入抑制自动播放状态，覆盖加载/缓冲窗口，避免后台加载完成后在模态下起播
+        isPresentingUgcSeason = true
+        suppressAutoPlay = true
+        performPause()
         let vc = MusicSeasonContentViewController(ugcSeason: season, ownerName: currentItem.artist)
         vc.modalPresentationStyle = .fullScreen
         vc.onQueueSelected = { [weak self, weak vc] items, startIndex, source in
@@ -804,13 +836,17 @@ final class MusicPlayerViewController: UIViewController {
         queue = items
         currentIndex = resolvedIndex
         self.source = source
+        isPresentingUgcSeason = false
+        suppressAutoPlay = false
         persistQueueState(position: 0)
         presented?.dismiss(animated: true)
         startLoading(preservePosition: nil, quality: Settings.musicAudioQuality)
     }
 
     private func switchToPage(_ page: VideoPage) {
+        guard !isPresentingUgcSeason else { return }
         guard currentPages.contains(where: { $0.cid == page.cid && $0.page == page.page }) else { return }
+        suppressAutoPlay = false
         persistQueueState(position: currentElapsed)
         queue[currentIndex].cid = page.cid
         queue[currentIndex].page = page.page
