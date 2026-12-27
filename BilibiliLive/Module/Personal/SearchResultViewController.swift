@@ -31,6 +31,7 @@ class SearchResultViewController: UIViewController {
     var cancellable: Cancellable?
     private static let resumeSuggestionMarker = "BiliMusic.resumeQueue"
     private static let musicLibrarySuggestionMarker = "BiliMusic.library"
+    private weak var activeSearchController: UISearchController?
     private let suggestDelayWork = DelayWork(delay: 1.0, noDelayForFirstTask: true)
     private var showHistorySuggest = false
     private let hotSuggestLimit = 6
@@ -72,6 +73,7 @@ class SearchResultViewController: UIViewController {
                     return
                 }
                 guard key == searchText else { return }
+                clearSearchForResolvedLink()
                 onOpenMusicLink?(resolution)
                 return
             }
@@ -280,13 +282,14 @@ extension SearchResultViewController: UICollectionViewDelegate {
     func collectionView(_ collectionView: UICollectionView, didUpdateFocusIn context: UICollectionViewFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         // 从搜索框进入结果查看时，认为本搜索词是用户想要的，保存搜索历史
         if context.previouslyFocusedIndexPath == nil && context.nextFocusedIndexPath != nil {
-            Settings.addHistory(searchText)
+            recordSearchHistory(searchText)
         }
     }
 }
 
 extension SearchResultViewController: UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) {
+        activeSearchController = searchController
         guard searchController.searchBar.text != "清空历史" else { return }
         if let text = searchController.searchBar.text {
             searchText = text
@@ -353,7 +356,7 @@ extension SearchResultViewController: UISearchResultsUpdating {
             showHistorySuggest = false
             updateSearchResults(for: searchController)
         } else if let text = searchController.searchBar.text {
-            Settings.addHistory(text)
+            recordSearchHistory(text)
         }
     }
 }
@@ -368,6 +371,26 @@ private extension SearchResultViewController {
 
     func buildSuggestions(hotSuggests: [SuggestEntry]) -> [SuggestEntry] {
         buildHistorySuggestions() + hotSuggests
+    }
+
+    @MainActor
+    private func clearSearchForResolvedLink() {
+        suggestDelayWork.cancel()
+        activeSearchController?.searchBar.text = nil
+        activeSearchController?.searchSuggestions = []
+        searchText = ""
+        showHistorySuggest = false
+        if let searchController = activeSearchController {
+            updateSearchResults(for: searchController)
+        }
+    }
+
+    private func recordSearchHistory(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        // 音乐搜索直达链接不写入搜索历史
+        if videoOnlySearch, MusicLinkResolver.looksLikeLink(trimmed) { return }
+        Settings.addHistory(trimmed)
     }
 
     @MainActor
