@@ -38,6 +38,10 @@ class TabBarPageVCFactory {
                 guard let resultVC else { return }
                 Self.presentMusicLibrary(from: resultVC)
             }
+            resultVC.onOpenMusicLink = { [weak resultVC] resolution in
+                guard let resultVC else { return }
+                Self.presentMusicLink(resolution, from: resultVC)
+            }
             let searchVC = UISearchController(searchResultsController: resultVC)
             searchVC.searchResultsUpdater = resultVC
             searchVC.searchBar.placeholder = "搜索 B 站音乐"
@@ -96,6 +100,16 @@ class TabBarPageVCFactory {
         let libraryVC = MusicLibraryViewController()
         libraryVC.modalPresentationStyle = .fullScreen
         presenter.present(libraryVC, animated: true)
+    }
+
+    private static func presentMusicLink(_ resolution: MusicLinkResolver.Resolution, from presenter: UIViewController) {
+        let title = resolution.bvid ?? "av\(resolution.aid)"
+        guard let item = MusicQueueItemMapper.map(aid: resolution.aid,
+                                                  page: resolution.page,
+                                                  title: title,
+                                                  artist: "B 站视频")
+        else { return }
+        presentMusicPlayer(queue: [item], startIndex: 0, from: presenter)
     }
 
     private static func parseDuration(_ text: String?) -> TimeInterval? {

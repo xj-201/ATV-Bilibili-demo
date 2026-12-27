@@ -27,6 +27,7 @@ class SearchResultViewController: UIViewController {
     var onSelectVideoList: (([SearchResult.Video], Int) -> Void)?
     var onResumeMusicQueue: ((MusicQueueState) -> Void)?
     var onOpenMusicLibrary: (() -> Void)?
+    var onOpenMusicLink: ((MusicLinkResolver.Resolution) -> Void)?
     var cancellable: Cancellable?
     private static let resumeSuggestionMarker = "BiliMusic.resumeQueue"
     private static let musicLibrarySuggestionMarker = "BiliMusic.library"
@@ -62,6 +63,18 @@ class SearchResultViewController: UIViewController {
     @MainActor
     private func performSearch(key: String) async {
         if videoOnlySearch {
+            if MusicLinkResolver.looksLikeLink(key) {
+                currentSnapshot.deleteAllItems()
+                dataSource.apply(currentSnapshot)
+                guard let resolution = await MusicLinkResolver.resolve(key) else {
+                    guard key == searchText else { return }
+                    showLinkResolveFailureAlert()
+                    return
+                }
+                guard key == searchText else { return }
+                onOpenMusicLink?(resolution)
+                return
+            }
             let searchResult = try? await WebRequest.requestSearchResult(key: key)
             updateSnapshot(searchResult: searchResult, liveResult: nil)
             return
@@ -355,6 +368,15 @@ private extension SearchResultViewController {
 
     func buildSuggestions(hotSuggests: [SuggestEntry]) -> [SuggestEntry] {
         buildHistorySuggestions() + hotSuggests
+    }
+
+    @MainActor
+    private func showLinkResolveFailureAlert() {
+        let alert = UIAlertController(title: "无法识别链接",
+                                      message: "请粘贴完整的 B 站视频链接（例如 https://www.bilibili.com/video/BV... 或 https://b23.tv/...）",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
+        present(alert, animated: true)
     }
 
     private func makeMusicLibrarySuggestion() -> SuggestEntry? {
