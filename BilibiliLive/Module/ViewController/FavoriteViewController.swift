@@ -56,9 +56,11 @@ class FavoriteVideoContentViewController: StandardVideoCollectionViewController<
     }
 
     override func request(page: Int) async throws -> [FavData] {
-        if info.createBySelf {
+        if info.createBySelf || info.type != 21 {
+            // 自建与已收藏的普通收藏夹（type=11）都使用 fav/resource/list
             return try await WebRequest.requestFavVideos(mid: String(info.id), page: page)
         } else {
+            // 仅已收藏合集（type=21）使用 space/fav/season/list
             return try await WebRequest.requestFavSeason(seasonId: String(info.id), page: page)
         }
     }

@@ -806,8 +806,10 @@ class FavListData: Codable, Hashable {
     var loading = false
     // 收藏夹是否为用户自己创建
     var createBySelf = false
+    // 收藏内容类型：11 为普通收藏夹，21 为合集
+    var type: Int? = nil
     enum CodingKeys: String, CodingKey {
-        case title, id, mid
+        case title, id, mid, type
     }
 
     static func == (lhs: FavListData, rhs: FavListData) -> Bool {

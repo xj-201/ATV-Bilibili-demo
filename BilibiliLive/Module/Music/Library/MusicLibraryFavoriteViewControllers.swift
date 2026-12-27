@@ -11,7 +11,7 @@ struct MusicLibraryFolderItem: DisplayData, Hashable {
     let id: Int
     let title: String
     let mediaCount: Int?
-    /// true 为自建收藏夹（fav/resource/list）；false 为已收藏的他人收藏夹（space/fav/season/list）。
+    /// 仅用于列表来源标签；普通收藏夹（自建或已收藏）统一走 fav/resource/list。
     let isCreatedBySelf: Bool
 
     var ownerName: String {
@@ -50,9 +50,7 @@ final class MusicFavFolderListViewController: MusicLibraryListViewController<Mus
     }
 
     override func didSelectItem(_ item: MusicLibraryFolderItem) {
-        let vc = MusicFavContentViewController(folderID: item.id,
-                                               folderTitle: item.title,
-                                               isCreatedBySelf: item.isCreatedBySelf)
+        let vc = MusicFavContentViewController(folderID: item.id, folderTitle: item.title)
         vc.modalPresentationStyle = .fullScreen
         present(vc, animated: true)
     }
@@ -61,12 +59,10 @@ final class MusicFavFolderListViewController: MusicLibraryListViewController<Mus
 final class MusicFavContentViewController: MusicLibraryPlayableListViewController {
     private let folderID: Int
     private let folderTitle: String
-    private let isCreatedBySelf: Bool
 
-    init(folderID: Int, folderTitle: String, isCreatedBySelf: Bool) {
+    init(folderID: Int, folderTitle: String) {
         self.folderID = folderID
         self.folderTitle = folderTitle
-        self.isCreatedBySelf = isCreatedBySelf
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -82,12 +78,8 @@ final class MusicFavContentViewController: MusicLibraryPlayableListViewControlle
     override var sourceTitle: String? { folderTitle }
 
     override func requestPage(page: Int) async throws -> (items: [MusicLibraryItem], rawCount: Int) {
-        let medias: [FavData]
-        if isCreatedBySelf {
-            medias = try await WebRequest.requestFavVideos(mid: String(folderID), page: page)
-        } else {
-            medias = try await WebRequest.requestFavSeason(seasonId: String(folderID), page: page)
-        }
+        // 自建与已收藏的普通收藏夹（type=11）统一使用 fav/resource/list
+        let medias = try await WebRequest.requestFavVideos(mid: String(folderID), page: page)
         return (medias.compactMap { MusicLibraryItem.from(favData: $0) }, medias.count)
     }
 }
