@@ -57,6 +57,16 @@ enum Settings {
     @UserDefaultCodable("Settings.musicAudioQuality", defaultValue: .auto)
     static var musicAudioQuality: MusicAudioQuality
 
+    @UserDefault("Settings.musicShowLyrics", defaultValue: true)
+    static var musicShowLyrics: Bool
+
+    // 歌词翻译/罗马音开关预埋存储键，阶段 3 再暴露设置 UI
+    @UserDefault("Settings.musicShowLyricsTranslation", defaultValue: false)
+    static var musicShowLyricsTranslation: Bool
+
+    @UserDefault("Settings.musicShowLyricsRomanization", defaultValue: false)
+    static var musicShowLyricsRomanization: Bool
+
     @UserDefault("Settings.preferAvc", defaultValue: false)
     static var preferAvc: Bool
 

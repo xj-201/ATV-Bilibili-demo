@@ -216,6 +216,7 @@ final class MusicPlayerViewController: UIViewController {
         view.addSubview(blurView)
         view.addSubview(leftPanel)
         view.addSubview(lyricsView)
+        lyricsView.isHidden = !Settings.musicShowLyrics
         leftPanel.addSubview(coverImageView)
         leftPanel.addSubview(loadingIndicator)
         leftPanel.addSubview(titleLabel)
@@ -396,6 +397,10 @@ final class MusicPlayerViewController: UIViewController {
 
     private func startLyrics(for track: MusicTrack) {
         lyricsTask?.cancel()
+        guard Settings.musicShowLyrics else {
+            lyricsView.setLyrics(nil)
+            return
+        }
         lyricsView.setLoading()
         lyricsTask = Task { @MainActor [weak self] in
             let doc = await LyricsService.shared.lyrics(for: track)
