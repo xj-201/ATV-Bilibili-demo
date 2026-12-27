@@ -38,7 +38,7 @@ final class MusicFavFolderListViewController: MusicLibraryListViewController<Mus
         }
         var seenIDs = Set(createdItems.map(\.id))
         let collectedItems = collected
-            .filter { $0.type != 21 && !seenIDs.contains($0.id) }
+            .filter { !$0.isSeason && !seenIDs.contains($0.id) }
             .map {
                 seenIDs.insert($0.id)
                 return MusicLibraryFolderItem(id: $0.id,

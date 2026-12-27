@@ -16,18 +16,63 @@ extension WebRequest {
         let title: String
         let type: Int?
         let media_count: Int?
+
+        /// 已收藏合集 type=21，其余按收藏夹处理。
+        var isSeason: Bool {
+            return type == 21
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case title
+            case type
+            case media_count
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(Int.self, forKey: .id)
+            title = try container.decode(String.self, forKey: .title)
+            type = Self.decodeFlexibleInt(container, forKey: .type)
+            media_count = Self.decodeFlexibleInt(container, forKey: .media_count)
+        }
+
+        private static func decodeFlexibleInt(_ container: KeyedDecodingContainer<CodingKeys>,
+                                              forKey key: CodingKeys) -> Int?
+        {
+            if let value = try? container.decode(Int.self, forKey: key) { return value }
+            if let value = try? container.decode(String.self, forKey: key) { return Int(value) }
+            return nil
+        }
     }
 
-    /// 已收藏的收藏夹/合集列表（只读）；type=21 为合集，其余按收藏夹处理。
-    static func requestMusicCollectedFolders() async throws -> [MusicCollectedFolder] {
+    /// 已收藏的收藏夹/合集列表（只读）；分页拉取避免单页 ps=100 截断，并按 id 去重。
+    static func requestMusicCollectedFolders(pageSize: Int = 20) async throws -> [MusicCollectedFolder] {
         guard let mid = ApiRequest.getToken()?.mid else { return [] }
         struct Resp: Codable {
             let list: [MusicCollectedFolder]?
         }
-        let resp: Resp = try await request(method: .get,
-                                           url: EndPoint.favFolderCollectedList,
-                                           parameters: ["up_mid": mid, "pn": 1, "ps": 100, "platform": "web"])
-        return resp.list ?? []
+        var all = [MusicCollectedFolder]()
+        var seenIDs = Set<Int>()
+        var page = 1
+        let maxPages = 50
+        while page <= maxPages {
+            try Task.checkCancellation()
+            let resp: Resp = try await request(method: .get,
+                                               url: EndPoint.favFolderCollectedList,
+                                               parameters: ["up_mid": mid,
+                                                            "pn": page,
+                                                            "ps": pageSize,
+                                                            "platform": "web"])
+            let list = resp.list ?? []
+            let newItems = list.filter { seenIDs.insert($0.id).inserted }
+            all.append(contentsOf: newItems)
+            if list.count < pageSize || newItems.isEmpty {
+                break
+            }
+            page += 1
+        }
+        return all
     }
 
     // MARK: - 关注 UP / UP 投稿

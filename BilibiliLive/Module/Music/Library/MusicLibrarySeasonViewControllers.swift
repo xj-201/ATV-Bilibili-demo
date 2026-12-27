@@ -32,7 +32,7 @@ final class MusicSeasonListViewController: MusicLibraryListViewController<MusicL
         guard page == 1 else { return [] }
         let folders = try await WebRequest.requestMusicCollectedFolders()
         return folders
-            .filter { $0.type == 21 }
+            .filter { $0.isSeason }
             .map { MusicLibrarySeasonItem(id: $0.id, title: $0.title, mediaCount: $0.media_count) }
     }
 
