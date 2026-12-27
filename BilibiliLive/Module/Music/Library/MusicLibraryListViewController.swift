@@ -225,10 +225,17 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
 }
 
 class MusicLibraryPlayableListViewController: MusicLibraryListViewController<MusicLibraryItem> {
+    /// 非空时由外部（如播放器内的合集模态）接管选中项，不再 present 第二个播放器。
+    var onQueueSelected: (([MusicQueueItem], Int, MusicQueueSource?) -> Void)?
+
     override func didSelectItem(_ item: MusicLibraryItem) {
         guard let index = items.firstIndex(of: item) else { return }
         guard let result = MusicQueueItemMapper.makeQueue(from: items, selectedIndex: index) else {
             showStatusMessage("该条目缺少有效的视频 aid，无法播放")
+            return
+        }
+        if let onQueueSelected {
+            onQueueSelected(result.items, result.startIndex, makeQueueSource())
             return
         }
         let playerVC = MusicPlayerViewController(queue: result.items,

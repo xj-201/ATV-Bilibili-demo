@@ -14,7 +14,7 @@ import UIKit
 final class MusicPlayerViewController: UIViewController {
     private var queue: [MusicQueueItem]
     private var currentIndex: Int
-    private let source: MusicQueueSource?
+    private var source: MusicQueueSource?
     private var pendingResumePosition: TimeInterval?
 
     private var player: AVPlayer?
@@ -780,9 +780,33 @@ final class MusicPlayerViewController: UIViewController {
 
     private func showUgcSeason() {
         guard let season = currentUgcSeason, hasUgcSeason else { return }
+        // 打开合集列表时暂停当前播放，避免模态覆盖期间继续出声
+        if (player?.rate ?? 0) > 0 {
+            performPause()
+        }
         let vc = MusicSeasonContentViewController(ugcSeason: season, ownerName: currentItem.artist)
         vc.modalPresentationStyle = .fullScreen
+        vc.onQueueSelected = { [weak self, weak vc] items, startIndex, source in
+            guard let self else { return }
+            self.replaceQueue(with: items, startIndex: startIndex, source: source, dismissing: vc)
+        }
         present(vc, animated: true)
+    }
+
+    /// 合集列表选中条目后由当前播放器直接替换队列，避免出现第二个播放器与双音频。
+    private func replaceQueue(with items: [MusicQueueItem],
+                              startIndex: Int,
+                              source: MusicQueueSource?,
+                              dismissing presented: UIViewController?)
+    {
+        guard !items.isEmpty else { return }
+        let resolvedIndex = min(max(0, startIndex), items.count - 1)
+        queue = items
+        currentIndex = resolvedIndex
+        self.source = source
+        persistQueueState(position: 0)
+        presented?.dismiss(animated: true)
+        startLoading(preservePosition: nil, quality: Settings.musicAudioQuality)
     }
 
     private func switchToPage(_ page: VideoPage) {
