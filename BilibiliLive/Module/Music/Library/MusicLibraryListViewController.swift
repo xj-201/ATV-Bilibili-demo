@@ -137,17 +137,18 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
                     }
                     return
                 }
+                let uniqueResult = self.uniqueItems(result)
                 if replace {
-                    self.items = result
+                    self.items = uniqueResult
                     self.collectionVC.displayDatas = []
-                    self.collectionVC.appendData(displayData: result, rawCount: rawCount)
+                    self.collectionVC.appendData(displayData: uniqueResult, rawCount: rawCount)
                 } else {
-                    let existing = self.items
-                    let appended = result.filter { !existing.contains($0) }
+                    let existing = Set(self.items)
+                    let appended = uniqueResult.filter { !existing.contains($0) }
                     self.items.append(contentsOf: appended)
-                    self.collectionVC.appendData(displayData: result, rawCount: rawCount)
+                    self.collectionVC.appendData(displayData: uniqueResult, rawCount: rawCount)
                 }
-                let isLast = !self.supportsPagination || self.isLastPage(result, rawCount: rawCount)
+                let isLast = !self.supportsPagination || self.isLastPage(uniqueResult, rawCount: rawCount)
                 self.hasFinished = isLast
                 self.collectionVC.finished = isLast
                 if isLast {
@@ -182,6 +183,12 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
                 }
             }
         }
+    }
+
+    /// 列表项去重，避免 replace 路径或接口重复条目进入播放队列。
+    private func uniqueItems(_ source: [T]) -> [T] {
+        var seen = Set<T>()
+        return source.filter { seen.insert($0).inserted }
     }
 
     func makeQueueSource() -> MusicQueueSource? {
