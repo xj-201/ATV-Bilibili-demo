@@ -55,6 +55,22 @@ class FavoriteVideoContentViewController: StandardVideoCollectionViewController<
         super.setupCollectionView()
     }
 
+    private var isCollectedSeason: Bool {
+        return !info.createBySelf && info.type == 21
+    }
+
+    override func supportPullToLoad() -> Bool {
+        // space/fav/season/list 忽略 pn/ps，一次性返回全量，合集不再翻页
+        return !isCollectedSeason
+    }
+
+    override func reallyReloadData() async {
+        await super.reallyReloadData()
+        if isCollectedSeason {
+            collectionVC.finished = true
+        }
+    }
+
     override func request(page: Int) async throws -> [FavData] {
         if info.createBySelf || info.type != 21 {
             // 自建与已收藏的普通收藏夹（type=11）都使用 fav/resource/list

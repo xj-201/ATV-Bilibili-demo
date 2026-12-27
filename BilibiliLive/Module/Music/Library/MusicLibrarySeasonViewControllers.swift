@@ -83,7 +83,8 @@ final class MusicSeasonContentViewController: MusicLibraryPlayableListViewContro
     }
 
     override var requiresLogin: Bool { seasonID != nil }
-    override var supportsPagination: Bool { ugcEpisodes == nil }
+    // space/fav/season/list 忽略 pn/ps 且一次返回全量；ugc_season 也为本地一次性数据，均不再翻页
+    override var supportsPagination: Bool { false }
     override var emptyMessage: String { "合集暂无视频" }
     override var sourceKind: MusicQueueSource.Kind {
         return ugcEpisodes == nil ? .collectedSeason : .ugcSeason
