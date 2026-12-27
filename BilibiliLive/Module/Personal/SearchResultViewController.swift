@@ -66,7 +66,7 @@ class SearchResultViewController: UIViewController {
         if videoOnlySearch {
             if MusicLinkResolver.looksLikeLink(key) {
                 currentSnapshot.deleteAllItems()
-                dataSource.apply(currentSnapshot)
+                dataSource.apply(currentSnapshot, animatingDifferences: false)
                 guard let resolution = await MusicLinkResolver.resolve(key) else {
                     guard key == searchText else { return }
                     showLinkResolveFailureAlert()
