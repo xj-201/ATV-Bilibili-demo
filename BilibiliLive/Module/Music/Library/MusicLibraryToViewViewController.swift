@@ -11,6 +11,8 @@ final class MusicToViewListViewController: MusicLibraryPlayableListViewControlle
     override var requiresLogin: Bool { true }
     override var supportsPagination: Bool { false }
     override var emptyMessage: String { "稍后再看暂无视频" }
+    override var sourceKind: MusicQueueSource.Kind { .toView }
+    override var sourceTitle: String? { "稍后再看" }
 
     override func request(page: Int) async throws -> [MusicLibraryItem] {
         guard page == 1 else { return [] }

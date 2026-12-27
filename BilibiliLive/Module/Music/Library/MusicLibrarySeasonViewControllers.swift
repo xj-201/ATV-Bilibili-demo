@@ -45,11 +45,13 @@ final class MusicSeasonListViewController: MusicLibraryListViewController<MusicL
 
 final class MusicSeasonContentViewController: MusicLibraryPlayableListViewController {
     private let seasonID: Int?
+    private let sourceSeasonID: String?
     private let ugcEpisodes: [MusicLibraryItem]?
     private let seasonTitle: String
 
     init(seasonID: Int, title: String) {
         self.seasonID = seasonID
+        self.sourceSeasonID = "\(seasonID)"
         self.ugcEpisodes = nil
         self.seasonTitle = title
         super.init(nibName: nil, bundle: nil)
@@ -57,6 +59,7 @@ final class MusicSeasonContentViewController: MusicLibraryPlayableListViewContro
 
     init(ugcSeason: VideoDetail.Info.UgcSeason, ownerName: String) {
         self.seasonID = nil
+        self.sourceSeasonID = "\(ugcSeason.id)"
         self.seasonTitle = ugcSeason.title
         self.ugcEpisodes = ugcSeason.sections
             .flatMap { $0.episodes }
@@ -82,6 +85,11 @@ final class MusicSeasonContentViewController: MusicLibraryPlayableListViewContro
     override var requiresLogin: Bool { seasonID != nil }
     override var supportsPagination: Bool { ugcEpisodes == nil }
     override var emptyMessage: String { "合集暂无视频" }
+    override var sourceKind: MusicQueueSource.Kind {
+        return ugcEpisodes == nil ? .collectedSeason : .ugcSeason
+    }
+    override var sourceID: String? { sourceSeasonID }
+    override var sourceTitle: String? { seasonTitle }
 
     override func request(page: Int) async throws -> [MusicLibraryItem] {
         if let ugcEpisodes {

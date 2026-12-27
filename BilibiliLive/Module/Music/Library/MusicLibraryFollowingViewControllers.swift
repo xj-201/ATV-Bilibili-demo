@@ -53,6 +53,9 @@ final class MusicUPSubmissionsViewController: MusicLibraryPlayableListViewContro
     }
 
     override var emptyMessage: String { "该 UP 主暂无投稿" }
+    override var sourceKind: MusicQueueSource.Kind { .upSubmissions }
+    override var sourceID: String? { "\(mid)" }
+    override var sourceTitle: String? { upName }
 
     override func request(page: Int) async throws -> [MusicLibraryItem] {
         let list = try await WebRequest.requestMusicUpSubmissions(mid: mid, page: page, pageSize: collectionVC.pageSize)

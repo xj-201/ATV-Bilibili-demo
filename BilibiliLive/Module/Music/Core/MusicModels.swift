@@ -52,19 +52,137 @@ struct MusicQueueItem: Codable, Hashable {
     }
 }
 
+/// 播放队列来源上下文（资料库列表/搜索/直达链接等）。
+struct MusicQueueSource: Codable, Hashable {
+    enum Kind: String, Codable {
+        case favorite
+        case toView
+        case upSubmissions
+        case history
+        case collectedSeason
+        case ugcSeason
+        case search
+        case link
+        case unknown
+    }
+
+    let kind: String
+    let id: String?
+    let title: String?
+    let page: Int?
+    let cursor: String?
+
+    init(kind: Kind,
+         id: String? = nil,
+         title: String? = nil,
+         page: Int? = nil,
+         cursor: String? = nil)
+    {
+        self.kind = kind.rawValue
+        self.id = id
+        self.title = title
+        self.page = page
+        self.cursor = cursor
+    }
+
+    var kindValue: Kind {
+        return Kind(rawValue: kind) ?? .unknown
+    }
+}
+
 struct MusicQueueState: Codable {
     let items: [MusicQueueItem]
     let currentIndex: Int
+    var source: MusicQueueSource?
+    var lastPosition: TimeInterval?
+    var updatedAt: Date?
+
+    init(items: [MusicQueueItem],
+         currentIndex: Int,
+         source: MusicQueueSource? = nil,
+         lastPosition: TimeInterval? = nil,
+         updatedAt: Date? = nil)
+    {
+        self.items = items
+        self.currentIndex = currentIndex
+        self.source = source
+        self.lastPosition = lastPosition
+        self.updatedAt = updatedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case currentIndex
+        case source
+        case lastPosition
+        case updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = try container.decode([MusicQueueItem].self, forKey: .items)
+        currentIndex = try container.decode(Int.self, forKey: .currentIndex)
+        source = try container.decodeIfPresent(MusicQueueSource.self, forKey: .source)
+        lastPosition = try container.decodeIfPresent(TimeInterval.self, forKey: .lastPosition)
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(items, forKey: .items)
+        try container.encode(currentIndex, forKey: .currentIndex)
+        try container.encodeIfPresent(source, forKey: .source)
+        try container.encodeIfPresent(lastPosition, forKey: .lastPosition)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
+    }
 }
 
 enum MusicQueueStore {
     private static let key = "BiliMusic.queueState"
+    private static let maxItemCount = 200
+    private static let throttleInterval: TimeInterval = 5
+    private static var lastWriteDate: Date?
 
-    static func save(items: [MusicQueueItem], currentIndex: Int) {
+    static func save(items: [MusicQueueItem],
+                     currentIndex: Int,
+                     source: MusicQueueSource? = nil,
+                     lastPosition: TimeInterval? = nil,
+                     throttle: Bool = false)
+    {
         guard !items.isEmpty else { return }
-        let state = MusicQueueState(items: items, currentIndex: min(max(0, currentIndex), items.count - 1))
+        let now = Date()
+        if throttle, let lastWriteDate, now.timeIntervalSince(lastWriteDate) < throttleInterval {
+            return
+        }
+        var limitedItems = items
+        var limitedIndex = min(max(0, currentIndex), items.count - 1)
+        if limitedItems.count > maxItemCount {
+            let start = min(max(0, limitedIndex - maxItemCount / 2), limitedItems.count - maxItemCount)
+            limitedItems = Array(limitedItems[start..<(start + maxItemCount)])
+            limitedIndex -= start
+        }
+        let normalizedPosition: TimeInterval?
+        if let lastPosition, lastPosition.isFinite {
+            normalizedPosition = max(0, lastPosition)
+        } else {
+            normalizedPosition = nil
+        }
+        let state = MusicQueueState(items: limitedItems,
+                                    currentIndex: limitedIndex,
+                                    source: source,
+                                    lastPosition: normalizedPosition,
+                                    updatedAt: now)
         guard let data = try? JSONEncoder().encode(state) else { return }
         UserDefaults.standard.set(data, forKey: key)
+        lastWriteDate = now
+    }
+
+    static func save(items: [MusicQueueItem], currentIndex: Int) {
+        let existing = load()
+        save(items: items,
+             currentIndex: currentIndex,
+             source: existing?.source,
+             lastPosition: existing?.lastPosition)
     }
 
     static func load() -> MusicQueueState? {

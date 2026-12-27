@@ -19,20 +19,36 @@ class TabBarPageVCFactory {
             let resultVC = SearchResultViewController()
             resultVC.videoOnlySearch = true
             resultVC.onSelectVideoList = { [weak resultVC] videos, index in
-                guard let resultVC else { return }
-                let items = videos.map {
-                    MusicQueueItem(aid: $0.aid,
-                                   title: $0.title,
-                                   videoTitle: $0.title,
-                                   artist: $0.author,
-                                   duration: Self.parseDuration($0.duration),
-                                   coverURL: $0.pic)
+                guard let resultVC, videos.indices.contains(index) else { return }
+                var mapped = [MusicQueueItem]()
+                var mappedIndex = 0
+                for (videoIndex, video) in videos.enumerated() {
+                    guard let item = MusicQueueItemMapper.map(aid: video.aid,
+                                                              title: video.title,
+                                                              videoTitle: video.title,
+                                                              artist: video.author,
+                                                              duration: Self.parseDuration(video.duration),
+                                                              coverURL: video.pic)
+                    else { continue }
+                    if videoIndex == index {
+                        mappedIndex = mapped.count
+                    }
+                    mapped.append(item)
                 }
-                Self.presentMusicPlayer(queue: items, startIndex: index, from: resultVC)
+                guard let limited = MusicQueueItemMapper.limitQueue(mapped, selectedIndex: mappedIndex) else { return }
+                let source = MusicQueueSource(kind: .search, title: resultVC.searchText)
+                Self.presentMusicPlayer(queue: limited.items,
+                                        startIndex: limited.startIndex,
+                                        source: source,
+                                        from: resultVC)
             }
             resultVC.onResumeMusicQueue = { [weak resultVC] state in
                 guard let resultVC else { return }
-                Self.presentMusicPlayer(queue: state.items, startIndex: state.currentIndex, from: resultVC)
+                Self.presentMusicPlayer(queue: state.items,
+                                        startIndex: state.currentIndex,
+                                        source: state.source,
+                                        resumePosition: state.lastPosition,
+                                        from: resultVC)
             }
             resultVC.onOpenMusicLibrary = { [weak resultVC] in
                 guard let resultVC else { return }
@@ -90,8 +106,16 @@ class TabBarPageVCFactory {
         return vc
     }
 
-    private static func presentMusicPlayer(queue: [MusicQueueItem], startIndex: Int, from presenter: UIViewController) {
-        let playerVC = MusicPlayerViewController(queue: queue, startIndex: startIndex)
+    private static func presentMusicPlayer(queue: [MusicQueueItem],
+                                           startIndex: Int,
+                                           source: MusicQueueSource? = nil,
+                                           resumePosition: TimeInterval? = nil,
+                                           from presenter: UIViewController)
+    {
+        let playerVC = MusicPlayerViewController(queue: queue,
+                                                 startIndex: startIndex,
+                                                 source: source,
+                                                 resumePosition: resumePosition)
         playerVC.modalPresentationStyle = .fullScreen
         presenter.present(playerVC, animated: true)
     }
@@ -109,7 +133,8 @@ class TabBarPageVCFactory {
                                                   title: title,
                                                   artist: "B 站视频")
         else { return }
-        presentMusicPlayer(queue: [item], startIndex: 0, from: presenter)
+        let source = MusicQueueSource(kind: .link, title: title)
+        presentMusicPlayer(queue: [item], startIndex: 0, source: source, from: presenter)
     }
 
     private static func parseDuration(_ text: String?) -> TimeInterval? {

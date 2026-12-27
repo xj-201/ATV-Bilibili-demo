@@ -66,6 +66,9 @@ final class MusicFavContentViewController: MusicLibraryPlayableListViewControlle
 
     override var requiresLogin: Bool { true }
     override var emptyMessage: String { "收藏夹暂无视频" }
+    override var sourceKind: MusicQueueSource.Kind { .favorite }
+    override var sourceID: String? { "\(folderID)" }
+    override var sourceTitle: String? { folderTitle }
 
     override func request(page: Int) async throws -> [MusicLibraryItem] {
         let medias = try await WebRequest.requestFavVideos(mid: String(folderID), page: page)

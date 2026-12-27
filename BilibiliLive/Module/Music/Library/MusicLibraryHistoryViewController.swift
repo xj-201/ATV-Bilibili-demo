@@ -9,11 +9,15 @@ import UIKit
 
 final class MusicHistoryListViewController: MusicLibraryPlayableListViewController {
     private var nextCursor: (max: Int, viewAt: Int, business: String)?
+    private var sourceCursorValue: String?
     private var hasMore = true
     private var didFallback = false
 
     override var requiresLogin: Bool { true }
     override var emptyMessage: String { "暂无历史记录" }
+    override var sourceKind: MusicQueueSource.Kind { .history }
+    override var sourceTitle: String? { "历史记录" }
+    override var sourceCursor: String? { sourceCursorValue }
 
     override func isLastPage(_ result: [MusicLibraryItem]) -> Bool {
         return !hasMore || result.isEmpty
@@ -22,6 +26,7 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
     override func request(page: Int) async throws -> [MusicLibraryItem] {
         if page == 1 {
             nextCursor = nil
+            sourceCursorValue = nil
             hasMore = true
             didFallback = false
             collectionVC.showHeader = false
@@ -40,10 +45,14 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
                                                                        pageSize: collectionVC.pageSize)
             let mapped = (resp.list ?? []).compactMap { MusicLibraryItem.from(historyItem: $0) }
             if let cursor = resp.cursor, let nextMax = cursor.max, nextMax > 0 {
-                nextCursor = (nextMax, cursor.view_at ?? 0, cursor.business ?? business)
+                let nextViewAt = cursor.view_at ?? 0
+                let nextBusiness = cursor.business ?? business
+                nextCursor = (nextMax, nextViewAt, nextBusiness)
+                sourceCursorValue = "\(nextMax),\(nextViewAt),\(nextBusiness)"
                 hasMore = true
             } else {
                 nextCursor = nil
+                sourceCursorValue = nil
                 hasMore = false
             }
             return mapped
@@ -53,6 +62,7 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
             let fallback = try await WebRequest.requestMusicHistoryFallback(pageSize: 30)
             didFallback = true
             hasMore = false
+            sourceCursorValue = nil
             collectionVC.showHeader = true
             collectionVC.headerText = "历史分页加载失败，已回退为一次性加载"
             collectionVC.collectionView.collectionViewLayout.invalidateLayout()

@@ -23,6 +23,11 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
     var supportsPagination: Bool { true }
     var emptyMessage: String { "暂无内容" }
     var loginRequiredMessage: String { "请先登录 B 站账号后使用音乐资料库" }
+    var sourceKind: MusicQueueSource.Kind { .unknown }
+    var sourceID: String? { nil }
+    var sourceTitle: String? { nil }
+    var sourcePage: Int? { page }
+    var sourceCursor: String? { nil }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         return [collectionVC.collectionView]
@@ -146,6 +151,15 @@ class MusicLibraryListViewController<T: DisplayData>: UIViewController, BLTabBar
         }
     }
 
+    func makeQueueSource() -> MusicQueueSource? {
+        guard sourceKind != .unknown else { return nil }
+        return MusicQueueSource(kind: sourceKind,
+                                id: sourceID,
+                                title: sourceTitle,
+                                page: sourcePage,
+                                cursor: sourceCursor)
+    }
+
     func showStatusMessage(_ text: String) {
         statusLabel.text = text
         statusLabel.isHidden = false
@@ -177,7 +191,9 @@ class MusicLibraryPlayableListViewController: MusicLibraryListViewController<Mus
             showStatusMessage("该条目缺少有效的视频 aid，无法播放")
             return
         }
-        let playerVC = MusicPlayerViewController(queue: result.items, startIndex: result.startIndex)
+        let playerVC = MusicPlayerViewController(queue: result.items,
+                                                 startIndex: result.startIndex,
+                                                 source: makeQueueSource())
         playerVC.modalPresentationStyle = .fullScreen
         present(playerVC, animated: true)
     }

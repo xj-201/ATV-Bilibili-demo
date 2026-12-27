@@ -14,6 +14,8 @@ import UIKit
 final class MusicPlayerViewController: UIViewController {
     private var queue: [MusicQueueItem]
     private var currentIndex: Int
+    private let source: MusicQueueSource?
+    private var pendingResumePosition: TimeInterval?
 
     private var player: AVPlayer?
     private var resourceLoaderDelegate: BilibiliVideoResourceLoaderDelegate?
@@ -58,12 +60,18 @@ final class MusicPlayerViewController: UIViewController {
     private let seasonButton = BLCustomTextButton()
     private let secondaryStack = UIStackView()
 
-    init(queue: [MusicQueueItem], startIndex: Int = 0) {
+    init(queue: [MusicQueueItem],
+         startIndex: Int = 0,
+         source: MusicQueueSource? = nil,
+         resumePosition: TimeInterval? = nil)
+    {
         let items = queue.isEmpty
             ? [MusicQueueItem(aid: 0, title: "未知歌曲", artist: "")]
             : queue
         self.queue = items
         self.currentIndex = min(max(0, startIndex), items.count - 1)
+        self.source = source
+        self.pendingResumePosition = resumePosition
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -97,7 +105,9 @@ final class MusicPlayerViewController: UIViewController {
         updateMetadata(title: currentItem.displayTitle,
                        ownerName: currentItem.artist,
                        coverURL: currentItem.coverURL)
-        startLoading()
+        let resumePosition = pendingResumePosition
+        pendingResumePosition = nil
+        startLoading(preservePosition: resumePosition)
     }
 
     deinit {
@@ -399,7 +409,7 @@ final class MusicPlayerViewController: UIViewController {
         do {
             let item = currentItem
             let aid = item.aid
-            MusicQueueStore.save(items: queue, currentIndex: currentIndex)
+            persistQueueState(position: preservePosition ?? 0)
             let detail = try await WebRequest.requestDetailVideo(aid: aid)
             try Task.checkCancellation()
 
@@ -425,7 +435,7 @@ final class MusicPlayerViewController: UIViewController {
             queue[currentIndex].artist = ownerName
             queue[currentIndex].duration = duration
             queue[currentIndex].coverURL = coverURL
-            MusicQueueStore.save(items: queue, currentIndex: currentIndex)
+            persistQueueState(position: preservePosition ?? 0)
 
             updateMetadata(title: title, ownerName: ownerName, coverURL: coverURL)
             updateQueueControls()
@@ -585,6 +595,7 @@ final class MusicPlayerViewController: UIViewController {
             guard let self else { return }
             let elapsed = time.seconds.isFinite ? max(0, time.seconds) : 0
             currentElapsed = elapsed
+            persistQueueState(position: elapsed, throttle: true)
             let duration = effectiveDuration()
             progressLabel.text = "\(TimeInterval(elapsed).timeString()) / \(TimeInterval(duration).timeString())"
             lyricsView.update(time: elapsed)
@@ -652,11 +663,13 @@ final class MusicPlayerViewController: UIViewController {
         player.play()
         statusLabel.text = playingStatusText()
         playPauseButton.title = "暂停"
+        persistQueueState(position: currentElapsed)
         updateNowPlaying()
     }
 
     private func performPause() {
         player?.pause()
+        persistQueueState(position: currentElapsed)
         statusLabel.text = pausedStatusText()
         playPauseButton.title = "播放"
         updateNowPlaying()
@@ -664,15 +677,17 @@ final class MusicPlayerViewController: UIViewController {
 
     private func playNext() {
         guard canGoNext else { return }
+        persistQueueState(position: currentElapsed)
         currentIndex += 1
-        MusicQueueStore.save(items: queue, currentIndex: currentIndex)
+        persistQueueState(position: 0)
         startLoading(preservePosition: nil, quality: Settings.musicAudioQuality)
     }
 
     private func playPrevious() {
         guard canGoPrevious else { return }
+        persistQueueState(position: currentElapsed)
         currentIndex -= 1
-        MusicQueueStore.save(items: queue, currentIndex: currentIndex)
+        persistQueueState(position: 0)
         startLoading(preservePosition: nil, quality: Settings.musicAudioQuality)
     }
 
@@ -762,10 +777,11 @@ final class MusicPlayerViewController: UIViewController {
 
     private func switchToPage(_ page: VideoPage) {
         guard currentPages.contains(where: { $0.cid == page.cid && $0.page == page.page }) else { return }
+        persistQueueState(position: currentElapsed)
         queue[currentIndex].cid = page.cid
         queue[currentIndex].page = page.page
         queue[currentIndex].title = page.part.isEmpty ? "P\(page.page)" : page.part
-        MusicQueueStore.save(items: queue, currentIndex: currentIndex)
+        persistQueueState(position: 0)
         recoveryAttempts = 0
         triedQualities.removeAll()
         isRecovering = false
@@ -838,6 +854,7 @@ final class MusicPlayerViewController: UIViewController {
     private func stopPlaybackForExitIfNeeded() {
         guard !isStoppingForExit else { return }
         isStoppingForExit = true
+        persistQueueState(position: currentElapsed)
         loadTask?.cancel()
         lyricsTask?.cancel()
         player?.pause()
@@ -853,6 +870,14 @@ final class MusicPlayerViewController: UIViewController {
         } else {
             DispatchQueue.main.async(execute: cleanup)
         }
+    }
+
+    private func persistQueueState(position: TimeInterval, throttle: Bool = false) {
+        MusicQueueStore.save(items: queue,
+                             currentIndex: currentIndex,
+                             source: source,
+                             lastPosition: position,
+                             throttle: throttle)
     }
 
     private func teardownCurrentPlayback() {
