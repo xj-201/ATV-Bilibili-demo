@@ -97,6 +97,27 @@ extension WebRequest {
             let max: Int?
             let view_at: Int?
             let business: String?
+
+            enum CodingKeys: String, CodingKey {
+                case max
+                case view_at
+                case business
+            }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                max = Self.decodeFlexibleInt(container, forKey: .max)
+                view_at = Self.decodeFlexibleInt(container, forKey: .view_at)
+                business = try? container.decode(String.self, forKey: .business)
+            }
+
+            private static func decodeFlexibleInt(_ container: KeyedDecodingContainer<CodingKeys>,
+                                                  forKey key: CodingKeys) -> Int?
+            {
+                if let value = try? container.decode(Int.self, forKey: key) { return value }
+                if let value = try? container.decode(String.self, forKey: key) { return Int(value) }
+                return nil
+            }
         }
 
         struct Item: Codable {
@@ -106,6 +127,31 @@ extension WebRequest {
                 let page: Int?
                 let bvid: String?
                 let business: String?
+
+                enum CodingKeys: String, CodingKey {
+                    case oid
+                    case cid
+                    case page
+                    case bvid
+                    case business
+                }
+
+                init(from decoder: Decoder) throws {
+                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                    oid = Self.decodeFlexibleInt(container, forKey: .oid)
+                    cid = Self.decodeFlexibleInt(container, forKey: .cid)
+                    page = Self.decodeFlexibleInt(container, forKey: .page)
+                    bvid = try? container.decode(String.self, forKey: .bvid)
+                    business = try? container.decode(String.self, forKey: .business)
+                }
+
+                private static func decodeFlexibleInt(_ container: KeyedDecodingContainer<CodingKeys>,
+                                                      forKey key: CodingKeys) -> Int?
+                {
+                    if let value = try? container.decode(Int.self, forKey: key) { return value }
+                    if let value = try? container.decode(String.self, forKey: key) { return Int(value) }
+                    return nil
+                }
             }
 
             let title: String?
@@ -134,8 +180,21 @@ extension WebRequest {
                                               "ps": pageSize])
     }
 
-    /// 历史 cursor 接口失败时的一次性回退接口。
+    /// 历史 cursor 接口失败时的一次性回退接口；兼容 data 为数组或 { list: [...] } 两种结构。
     static func requestMusicHistoryFallback(pageSize: Int = 30) async throws -> [HistoryData] {
-        return try await request(url: "https://api.bilibili.com/x/v2/history", parameters: ["ps": pageSize])
+        struct Wrapped: Decodable {
+            let list: [HistoryData]?
+        }
+        let json = try await requestJSON(url: "https://api.bilibili.com/x/v2/history",
+                                         parameters: ["ps": pageSize])
+        let data = try json.rawData()
+        let decoder = JSONDecoder()
+        if let list = try? decoder.decode([HistoryData].self, from: data) {
+            return list
+        }
+        if let wrapped = try? decoder.decode(Wrapped.self, from: data) {
+            return wrapped.list ?? []
+        }
+        throw RequestError.decodeFail(message: "history fallback decode failed")
     }
 }

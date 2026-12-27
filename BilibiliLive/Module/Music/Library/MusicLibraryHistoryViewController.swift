@@ -23,7 +23,7 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
         return !hasMore
     }
 
-    override func request(page: Int) async throws -> [MusicLibraryItem] {
+    override func requestPage(page: Int) async throws -> (items: [MusicLibraryItem], rawCount: Int) {
         if page == 1 {
             nextCursor = nil
             sourceCursorValue = nil
@@ -35,29 +35,40 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
             }
         }
         if didFallback {
-            return []
+            return ([], 0)
         }
         do {
-            let max = nextCursor?.max ?? 0
-            let viewAt = nextCursor?.viewAt ?? 0
-            let business = nextCursor?.business ?? "archive"
-            let resp = try await WebRequest.requestMusicHistoryCursor(max: max,
-                                                                       viewAt: viewAt,
-                                                                       business: business,
-                                                                       pageSize: 20)
-            let mapped = (resp.list ?? []).compactMap { MusicLibraryItem.from(historyItem: $0) }
-            if let cursor = resp.cursor, let nextMax = cursor.max, nextMax > 0 {
-                let nextViewAt = cursor.view_at ?? 0
-                let nextBusiness = cursor.business ?? business
-                nextCursor = (nextMax, nextViewAt, nextBusiness)
-                sourceCursorValue = "\(nextMax),\(nextViewAt),\(nextBusiness)"
-                hasMore = true
-            } else {
-                nextCursor = nil
-                sourceCursorValue = nil
-                hasMore = false
+            var attempts = 0
+            while true {
+                attempts += 1
+                try Task.checkCancellation()
+                let max = nextCursor?.max ?? 0
+                let viewAt = nextCursor?.viewAt ?? 0
+                let business = nextCursor?.business ?? "archive"
+                let resp = try await WebRequest.requestMusicHistoryCursor(max: max,
+                                                                           viewAt: viewAt,
+                                                                           business: business,
+                                                                           pageSize: 20)
+                let rawList = resp.list ?? []
+                let mapped = rawList.compactMap { MusicLibraryItem.from(historyItem: $0) }
+                if let cursor = resp.cursor, let nextMax = cursor.max, nextMax > 0 {
+                    let nextViewAt = cursor.view_at ?? 0
+                    let nextBusiness = cursor.business ?? business
+                    nextCursor = (nextMax, nextViewAt, nextBusiness)
+                    sourceCursorValue = "\(nextMax),\(nextViewAt),\(nextBusiness)"
+                    hasMore = true
+                } else {
+                    nextCursor = nil
+                    sourceCursorValue = nil
+                    hasMore = false
+                }
+                // 当前页全被过滤但游标仍有更多时继续向后取，避免首屏空白无法触发加载
+                if !mapped.isEmpty || !hasMore || attempts >= 5 {
+                    return (mapped, rawList.count)
+                }
             }
-            return mapped
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             guard page == 1 else { throw error }
             Logger.warn("[music library] history cursor failed, fallback to one-shot history: \(error)")
@@ -70,7 +81,7 @@ final class MusicHistoryListViewController: MusicLibraryPlayableListViewControll
                 collectionVC.headerText = "历史分页加载失败，已回退为一次性加载"
                 collectionVC.collectionView.collectionViewLayout.invalidateLayout()
             }
-            return fallback.compactMap { MusicLibraryItem.from(historyData: $0) }
+            return (fallback.compactMap { MusicLibraryItem.from(historyData: $0) }, fallback.count)
         }
     }
 }
