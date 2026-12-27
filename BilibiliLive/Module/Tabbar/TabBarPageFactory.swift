@@ -21,7 +21,7 @@ class TabBarPageVCFactory {
             resultVC.onSelectVideoList = { [weak resultVC] videos, index in
                 guard let resultVC, videos.indices.contains(index) else { return }
                 var mapped = [MusicQueueItem]()
-                var mappedIndex = 0
+                var mappedSelectedIndex: Int?
                 for (videoIndex, video) in videos.enumerated() {
                     guard let item = MusicQueueItemMapper.map(aid: video.aid,
                                                               title: video.title,
@@ -31,11 +31,20 @@ class TabBarPageVCFactory {
                                                               coverURL: video.pic)
                     else { continue }
                     if videoIndex == index {
-                        mappedIndex = mapped.count
+                        mappedSelectedIndex = mapped.count
                     }
                     mapped.append(item)
                 }
-                guard let limited = MusicQueueItemMapper.limitQueue(mapped, selectedIndex: mappedIndex) else { return }
+                guard let selectedIndex = mappedSelectedIndex,
+                      let limited = MusicQueueItemMapper.limitQueue(mapped, selectedIndex: selectedIndex)
+                else {
+                    let alert = UIAlertController(title: "无法播放",
+                                                  message: "该视频缺少有效的 aid",
+                                                  preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
+                    resultVC.present(alert, animated: true)
+                    return
+                }
                 let source = MusicQueueSource(kind: .search, title: resultVC.searchText)
                 Self.presentMusicPlayer(queue: limited.items,
                                         startIndex: limited.startIndex,
